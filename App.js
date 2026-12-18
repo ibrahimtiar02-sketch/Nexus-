@@ -1,0 +1,583 @@
+import React, { useMemo, useRef, useState } from 'react';
+import {
+  SafeAreaView,
+  View,
+  Text,
+  StyleSheet,
+  Pressable,
+  ScrollView,
+  TextInput,
+  Alert,
+  Platform,
+  useWindowDimensions
+} from 'react-native';
+import { StatusBar } from 'expo-status-bar';
+import * as FileSystem from 'expo-file-system/legacy';
+import * as Sharing from 'expo-sharing';
+import CharacterViewport from './src/components/CharacterViewport';
+import ViewportErrorBoundary from './src/components/ViewportErrorBoundary';
+import EditorToolbar from './src/features/character-editor/EditorToolbar';
+import PartInspector from './src/features/character-editor/PartInspector';
+import CharacterCreationScreen from './src/features/character-editor/CharacterCreationScreen';
+import {
+  BODY_PART_IDS,
+  CHARACTER_SCHEMA_VERSION,
+  createCharacter,
+  createCharacterFromTemplate,
+  normalizeCharacter,
+  hasCustomAdjustments,
+  updateCharacterAdjustment,
+  resetCharacterPartAdjustment,
+  resetCharacterAdjustments
+} from './src/domain/character';
+import { getStrings, isRTL } from './src/i18n/translations';
+
+const COLORS = {
+  bg: '#090D14',
+  panel: '#111824',
+  panel2: '#192233',
+  line: '#253147',
+  text: '#F4F7FB',
+  muted: '#8E9DB5',
+  accent: '#6C8DFF',
+  green: '#43C59E',
+  orange: '#F2B66D',
+  danger: '#E06C75'
+};
+
+const TAB_KEYS = ['studio', 'characters', 'animation', 'export'];
+
+function ActionButton({ title, onPress, secondary = false, disabled = false }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      style={[
+        styles.actionButton,
+        secondary && styles.secondaryButton,
+        disabled && { opacity: 0.4 }
+      ]}
+    >
+      <Text style={[styles.actionText, secondary && { color: COLORS.text }]}>{title}</Text>
+    </Pressable>
+  );
+}
+
+export default function App() {
+  const { height: windowHeight } = useWindowDimensions();
+  const viewportHeight = Math.max(320, Math.min(440, Math.round(windowHeight * 0.46)));
+
+  const [language, setLanguage] = useState('ar');
+  const strings = useMemo(() => getStrings(language), [language]);
+  const rtl = isRTL(language);
+  const rowDir = rtl ? 'row-reverse' : 'row';
+  const textAlign = rtl ? 'right' : 'left';
+
+  const [tab, setTab] = useState('studio');
+  const [showCreator, setShowCreator] = useState(false);
+  const [characters, setCharacters] = useState(() => [
+    normalizeCharacter(createCharacter('Character 001', { id: 'char-1', templateId: 'adult-male-v1', characterType: 'male' }))
+  ]);
+  const [activeId, setActiveId] = useState('char-1');
+  const [projectName, setProjectName] = useState('My Game Project');
+  const [selectedPart, setSelectedPart] = useState('torso');
+  const [interactionMode, setInteractionMode] = useState('orbit');
+  const [activePreset, setActivePreset] = useState('default');
+  const viewportRef = useRef(null);
+
+  const activeCharacter = useMemo(
+    () => characters.find((item) => item.id === activeId) || characters[0],
+    [characters, activeId]
+  );
+
+  const openCreator = () => {
+    setShowCreator(true);
+  };
+
+  const handleCreateCharacter = ({ templateId, characterType, name }) => {
+    const item = createCharacterFromTemplate(templateId, name, {
+      characterType,
+      language
+    });
+    setCharacters((current) => [...current, item]);
+    setActiveId(item.id);
+    setSelectedPart('torso');
+    setActivePreset('default');
+    setShowCreator(false);
+    setTab('studio');
+  };
+
+  const deleteCharacter = (id) => {
+    if (characters.length <= 1) {
+      Alert.alert(strings.characters.minOneTitle, strings.characters.minOneBody);
+      return;
+    }
+    const nextList = characters.filter((item) => item.id !== id);
+    setCharacters(nextList);
+    if (activeId === id) {
+      setActiveId(nextList[0].id);
+    }
+  };
+
+  const renameActive = (name) => {
+    setCharacters((current) => current.map((item) =>
+      item.id === activeId ? { ...item, name, updatedAt: new Date().toISOString() } : item
+    ));
+  };
+
+  const handleAdjustDimension = (part, dimension, delta) => {
+    setCharacters((current) => current.map((item) =>
+      item.id === activeId ? updateCharacterAdjustment(item, part, dimension, delta) : item
+    ));
+  };
+
+  const handleResetPart = (part) => {
+    setCharacters((current) => current.map((item) =>
+      item.id === activeId ? resetCharacterPartAdjustment(item, part) : item
+    ));
+  };
+
+  const handleResetAll = () => {
+    setCharacters((current) => current.map((item) =>
+      item.id === activeId ? resetCharacterAdjustments(item) : item
+    ));
+  };
+
+  const handleSelectPreset = (preset) => {
+    setActivePreset(preset);
+    viewportRef.current?.setPreset(preset);
+  };
+
+  const handleResetCamera = () => {
+    setActivePreset('default');
+    viewportRef.current?.resetCamera();
+  };
+
+  const exportProjectManifest = async () => {
+    try {
+      const manifest = {
+        schemaVersion: CHARACTER_SCHEMA_VERSION,
+        application: 'NEXUS CHARACTER ENGINE',
+        phase: 'phase-2',
+        projectName,
+        exportedAt: new Date().toISOString(),
+        characters,
+        note: 'Project manifest only (includes characterType, templateId, templateVersion, and per-character proportions). Not a 3D mesh export.'
+      };
+      const fileUri = `${FileSystem.documentDirectory}nexus-project-manifest.json`;
+      await FileSystem.writeAsStringAsync(fileUri, JSON.stringify(manifest, null, 2));
+      if (await Sharing.isAvailableAsync()) {
+        await Sharing.shareAsync(fileUri, {
+          mimeType: 'application/json',
+          dialogTitle: strings.export.shareDialogTitle
+        });
+      } else {
+        Alert.alert(strings.export.exportDoneTitle, fileUri);
+      }
+    } catch (error) {
+      Alert.alert(strings.export.exportFailTitle, error?.message || 'Unknown error');
+    }
+  };
+
+  const renderStudio = () => (
+    <ScrollView contentContainerStyle={styles.content}>
+      <View style={styles.viewportCard}>
+        <ViewportErrorBoundary
+          strings={strings.viewport}
+          onRetry={() => viewportRef.current?.retryContext()}
+        >
+          <CharacterViewport
+            ref={viewportRef}
+            key={activeCharacter?.id}
+            templateId={activeCharacter?.templateId || 'adult-male-v1'}
+            adjustments={activeCharacter?.adjustments || {}}
+            selectedPart={selectedPart}
+            interactionMode={interactionMode}
+            onSelectPart={setSelectedPart}
+            onCameraPresetChange={setActivePreset}
+            strings={strings.viewport}
+            isRtl={rtl}
+            height={viewportHeight}
+          />
+        </ViewportErrorBoundary>
+        <EditorToolbar
+          interactionMode={interactionMode}
+          activePreset={activePreset}
+          onChangeMode={setInteractionMode}
+          onSelectPreset={handleSelectPreset}
+          onZoomIn={() => viewportRef.current?.zoom(-0.6)}
+          onZoomOut={() => viewportRef.current?.zoom(0.6)}
+          onResetCamera={handleResetCamera}
+          strings={strings}
+          isRtl={rtl}
+        />
+      </View>
+
+      <PartInspector
+        character={activeCharacter}
+        selectedPart={selectedPart}
+        onSelectPart={setSelectedPart}
+        onAdjustDimension={handleAdjustDimension}
+        onResetPart={handleResetPart}
+        onResetAll={handleResetAll}
+        strings={strings}
+        isRtl={rtl}
+      />
+
+      <View style={styles.panel}>
+        <Text style={[styles.label, { textAlign }]}>{strings.studio.activeCharacter}</Text>
+        <TextInput
+          value={activeCharacter?.name || ''}
+          onChangeText={renameActive}
+          placeholder={strings.studio.namePlaceholder}
+          placeholderTextColor={COLORS.muted}
+          style={[styles.textInput, { textAlign }]}
+        />
+        <View style={[styles.row, { flexDirection: rowDir }]}>
+          <View style={styles.statBox}>
+            <Text style={styles.statValue}>{characters.length}</Text>
+            <Text style={styles.mutedSmall}>{strings.studio.statsCharacters}</Text>
+          </View>
+          <View style={styles.statBox}>
+            <Text style={styles.statValue}>{BODY_PART_IDS.length}</Text>
+            <Text style={styles.mutedSmall}>{strings.studio.statsParts}</Text>
+          </View>
+          <View style={styles.statBox}>
+            <Text style={[styles.statValue, { color: COLORS.green, fontSize: 13 }]}>
+              {strings.studio.ready}
+            </Text>
+            <Text style={styles.mutedSmall}>{strings.studio.statsStatus}</Text>
+          </View>
+        </View>
+        <Text style={[styles.mutedSmall, { textAlign }]}>
+          {strings.characterTypes[activeCharacter?.characterType] || activeCharacter?.characterType} · {activeCharacter?.templateId} (v{activeCharacter?.templateVersion})
+        </Text>
+        <ActionButton title={strings.studio.addCharacter} onPress={openCreator} />
+      </View>
+    </ScrollView>
+  );
+
+  const renderCharacters = () => (
+    <ScrollView contentContainerStyle={styles.content}>
+      <View style={[styles.sectionTitleRow, { flexDirection: rowDir }]}>
+        <Text style={styles.sectionTitle}>{strings.characters.title}</Text>
+        <Text style={styles.pill}>{characters.length} {strings.characters.totalSuffix}</Text>
+      </View>
+      <Text style={[styles.description, { textAlign }]}>{strings.characters.subtitle}</Text>
+      <ActionButton title={strings.characters.create} onPress={openCreator} />
+      {characters.map((item) => {
+        const isActive = item.id === activeId;
+        const modified = hasCustomAdjustments(item);
+        return (
+          <View
+            key={item.id}
+            style={[styles.characterRow, isActive && styles.selectedRow, { flexDirection: rowDir }]}
+          >
+            <Pressable
+              onPress={() => { setActiveId(item.id); setTab('studio'); }}
+              style={[styles.characterMain, { flexDirection: rowDir }]}
+            >
+              <View style={styles.avatar}>
+                <Text style={styles.avatarText}>3D</Text>
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.characterName, { textAlign }]}>{item.name}</Text>
+                <Text style={[styles.mutedSmall, { textAlign }]}>
+                  {strings.characterTypes[item.characterType] || item.characterType} · {item.templateId} · {modified ? strings.characters.customBadge : strings.characters.defaultBadge}
+                </Text>
+              </View>
+              <Text style={styles.chevron}>
+                {isActive ? strings.characters.active : strings.characters.open}
+              </Text>
+            </Pressable>
+            {characters.length > 1 && (
+              <Pressable
+                onPress={() => deleteCharacter(item.id)}
+                style={styles.deleteButton}
+              >
+                <Text style={styles.deleteText}>{strings.characters.delete}</Text>
+              </Pressable>
+            )}
+          </View>
+        );
+      })}
+    </ScrollView>
+  );
+
+  const renderAnimation = () => (
+    <ScrollView contentContainerStyle={styles.content}>
+      <View style={[styles.sectionTitleRow, { flexDirection: rowDir }]}>
+        <Text style={styles.sectionTitle}>{strings.animation.title}</Text>
+        <Text style={styles.roadmapPill}>{strings.animation.roadmapBadge}</Text>
+      </View>
+      <View style={styles.notice}>
+        <Text style={[styles.description, { textAlign, color: '#E4C9A1' }]}>
+          {strings.animation.body}
+        </Text>
+      </View>
+      <View style={styles.panel}>
+        <Text style={[styles.sectionSubtitle, { textAlign }]}>{strings.animation.upcomingTitle}</Text>
+        {strings.animation.items.map((label) => (
+          <View key={label} style={[styles.moduleRow, { flexDirection: rowDir }]}>
+            <Text style={[styles.moduleName, { textAlign, flex: 1 }]}>{label}</Text>
+            <Text style={styles.planned}>{strings.export.plannedTag}</Text>
+          </View>
+        ))}
+      </View>
+    </ScrollView>
+  );
+
+  const renderExport = () => (
+    <ScrollView contentContainerStyle={styles.content}>
+      <Text style={[styles.sectionTitle, { textAlign }]}>{strings.export.title}</Text>
+      <View style={styles.panel}>
+        <Text style={[styles.label, { textAlign }]}>{strings.export.projectName}</Text>
+        <TextInput
+          value={projectName}
+          onChangeText={setProjectName}
+          placeholder={strings.export.projectPlaceholder}
+          placeholderTextColor={COLORS.muted}
+          style={[styles.textInput, { textAlign }]}
+        />
+        <ActionButton title={strings.export.jsonButton} onPress={exportProjectManifest} />
+        <Text style={[styles.description, { textAlign }]}>{strings.export.jsonNote}</Text>
+      </View>
+      <View style={styles.panel}>
+        <Text style={[styles.sectionSubtitle, { textAlign }]}>{strings.export.plannedTitle}</Text>
+        {Object.entries(strings.export.formats).map(([key, note]) => (
+          <View key={key} style={[styles.moduleRow, { flexDirection: rowDir }]}>
+            <Text style={[styles.moduleName, { textAlign, flex: 1 }]}>{note}</Text>
+            <Text style={styles.planned}>{strings.export.plannedTag}</Text>
+          </View>
+        ))}
+      </View>
+    </ScrollView>
+  );
+
+  return (
+    <SafeAreaView style={styles.safe}>
+      <StatusBar style="light" />
+      <View style={[styles.header, { flexDirection: rowDir }]}>
+        <View style={{ alignItems: rtl ? 'flex-end' : 'flex-start' }}>
+          <Text style={styles.brand}>NEXUS</Text>
+          <Text style={styles.brandSub}>{strings.brandSub}</Text>
+        </View>
+        <View style={[styles.headerActions, { flexDirection: rowDir }]}>
+          <Pressable
+            onPress={() => setLanguage((lang) => (lang === 'ar' ? 'en' : 'ar'))}
+            style={styles.langButton}
+          >
+            <Text style={styles.langText}>{strings.languageToggle}</Text>
+          </Pressable>
+          <View style={styles.online}>
+            <View style={styles.onlineDot} />
+            <Text style={styles.onlineText}>{strings.phaseBadge}</Text>
+          </View>
+        </View>
+      </View>
+
+      <View style={{ flex: 1 }}>
+        {showCreator ? (
+          <CharacterCreationScreen
+            language={language}
+            strings={strings}
+            isRtl={rtl}
+            onCreateCharacter={handleCreateCharacter}
+            onCancel={() => setShowCreator(false)}
+          />
+        ) : (
+          <>
+            {tab === 'studio' && renderStudio()}
+            {tab === 'characters' && renderCharacters()}
+            {tab === 'animation' && renderAnimation()}
+            {tab === 'export' && renderExport()}
+          </>
+        )}
+      </View>
+
+      {!showCreator && (
+        <View style={[styles.tabBar, { flexDirection: rowDir }]}>
+          {TAB_KEYS.map((key) => {
+            const active = tab === key;
+            return (
+              <Pressable key={key} onPress={() => setTab(key)} style={styles.tab}>
+                <Text style={[styles.tabText, active && styles.tabTextActive]}>
+                  {strings.tabs[key]}
+                </Text>
+                {active && <View style={styles.tabIndicator} />}
+              </Pressable>
+            );
+          })}
+        </View>
+      )}
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  safe: { flex: 1, backgroundColor: COLORS.bg },
+  header: {
+    paddingHorizontal: 16,
+    paddingTop: Platform.OS === 'android' ? 16 : 8,
+    paddingBottom: 10,
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    borderBottomWidth: 1,
+    borderBottomColor: '#172031'
+  },
+  brand: { color: COLORS.text, fontSize: 21, fontWeight: '900', letterSpacing: 2.5 },
+  brandSub: { color: COLORS.accent, fontSize: 9, fontWeight: '800', letterSpacing: 1.5, marginTop: 1 },
+  headerActions: { alignItems: 'center', gap: 8 },
+  langButton: {
+    backgroundColor: COLORS.panel2,
+    borderWidth: 1,
+    borderColor: COLORS.line,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8
+  },
+  langText: { color: COLORS.text, fontSize: 11, fontWeight: '800' },
+  online: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#122620',
+    paddingHorizontal: 9,
+    paddingVertical: 6,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: '#1E4639'
+  },
+  onlineDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: COLORS.green },
+  onlineText: { color: COLORS.green, fontSize: 9, fontWeight: '800' },
+  content: { padding: 12, paddingBottom: 28, gap: 12 },
+  sectionTitleRow: { justifyContent: 'space-between', alignItems: 'center', gap: 8 },
+  sectionTitle: { color: COLORS.text, fontSize: 17, fontWeight: '800' },
+  sectionSubtitle: { color: COLORS.text, fontSize: 14, fontWeight: '800' },
+  pill: {
+    color: COLORS.accent,
+    backgroundColor: '#1B2742',
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: 20,
+    fontSize: 10,
+    fontWeight: '800'
+  },
+  roadmapPill: {
+    color: COLORS.orange,
+    backgroundColor: '#2B2114',
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: 20,
+    fontSize: 10,
+    fontWeight: '800'
+  },
+  viewportCard: {
+    backgroundColor: '#0D131E',
+    borderRadius: 16,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: COLORS.line
+  },
+  panel: {
+    backgroundColor: COLORS.panel,
+    borderRadius: 16,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: COLORS.line,
+    gap: 10
+  },
+  label: { color: COLORS.muted, fontSize: 10, fontWeight: '900', letterSpacing: 1 },
+  textInput: {
+    color: COLORS.text,
+    backgroundColor: COLORS.bg,
+    borderColor: COLORS.line,
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 14
+  },
+  row: { gap: 8, alignItems: 'center' },
+  statBox: { flex: 1, padding: 10, backgroundColor: COLORS.bg, borderRadius: 10, alignItems: 'center' },
+  statValue: { color: COLORS.text, fontSize: 17, fontWeight: '900', marginBottom: 2 },
+  mutedSmall: { color: COLORS.muted, fontSize: 10 },
+  actionButton: {
+    backgroundColor: COLORS.accent,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  secondaryButton: {
+    backgroundColor: COLORS.panel2,
+    borderWidth: 1,
+    borderColor: COLORS.line
+  },
+  actionText: { color: '#fff', fontWeight: '800', fontSize: 12 },
+  description: { color: COLORS.muted, fontSize: 12, lineHeight: 19 },
+  characterRow: {
+    alignItems: 'center',
+    padding: 10,
+    borderRadius: 13,
+    backgroundColor: COLORS.panel,
+    borderWidth: 1,
+    borderColor: COLORS.line,
+    gap: 8
+  },
+  characterMain: {
+    flex: 1,
+    alignItems: 'center',
+    gap: 10
+  },
+  selectedRow: { borderColor: COLORS.accent, backgroundColor: '#162038' },
+  avatar: {
+    width: 40,
+    height: 40,
+    borderRadius: 10,
+    backgroundColor: '#233356',
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  avatarText: { color: '#B8C8FF', fontWeight: '900', fontSize: 11 },
+  characterName: { color: COLORS.text, fontWeight: '800', fontSize: 13 },
+  chevron: { color: COLORS.accent, fontSize: 10, fontWeight: '900' },
+  deleteButton: {
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 8,
+    backgroundColor: '#2A181D',
+    borderWidth: 1,
+    borderColor: '#522933'
+  },
+  deleteText: { color: COLORS.danger, fontSize: 11, fontWeight: '700' },
+  moduleRow: {
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 9,
+    borderBottomWidth: 1,
+    borderBottomColor: '#1E2A3D',
+    gap: 10
+  },
+  moduleName: { color: COLORS.text, fontSize: 12, fontWeight: '600' },
+  planned: { color: COLORS.orange, fontSize: 9, fontWeight: '900' },
+  notice: {
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#5B452A',
+    backgroundColor: '#211B14',
+    padding: 13
+  },
+  tabBar: {
+    backgroundColor: COLORS.panel,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.line,
+    paddingBottom: Platform.OS === 'android' ? 10 : 6,
+    paddingTop: 8
+  },
+  tab: { flex: 1, alignItems: 'center', gap: 6, paddingVertical: 4 },
+  tabText: { color: COLORS.muted, fontSize: 11, fontWeight: '700' },
+  tabTextActive: { color: COLORS.text },
+  tabIndicator: { width: 20, height: 3, borderRadius: 3, backgroundColor: COLORS.accent }
+});
