@@ -1,6 +1,14 @@
 import React from 'react';
 import { View, Text, StyleSheet, Pressable } from 'react-native';
 import PrecisionSlider from '../../components/PrecisionSlider';
+import NexusIcon from '../../components/NexusIcon';
+
+const GROUP_ICON_MAP = {
+  body: 'bodyEditor',
+  face: 'faceEditor',
+  arms: 'armsEditor',
+  legs: 'legsEditor'
+};
 import {
   MORPH_GROUPS,
   getMorphGroupKeys,
@@ -44,7 +52,10 @@ export default function PartInspector({
   return (
     <View style={styles.panel}>
       <View style={[styles.headerRow, { flexDirection: rowDir }]}>
-        <Text style={[styles.title, { textAlign }]}>{strings.editing.title}</Text>
+        <View style={{ flexDirection: rowDir, alignItems: 'center', gap: 6 }}>
+          <NexusIcon name="settings" size={16} />
+          <Text style={[styles.title, { textAlign }]}>{strings.editing.title}</Text>
+        </View>
         <Text style={styles.badge}>
           {keys.length} {strings.editing.controlsSuffix}
         </Text>
@@ -61,6 +72,7 @@ export default function PartInspector({
               onPress={() => onChangeGroup?.(group)}
               style={[styles.groupTab, active && styles.groupTabActive]}
             >
+              <NexusIcon name={GROUP_ICON_MAP[group]} size={14} />
               <Text style={[styles.groupTabText, active && styles.groupTabTextActive]}>
                 {strings.editing.groups[group]}
               </Text>
@@ -99,16 +111,22 @@ export default function PartInspector({
           disabled={!groupModified}
           style={[styles.resetBtn, !groupModified && styles.resetDisabled]}
         >
-          <Text style={styles.resetBtnText}>{strings.editing.resetSection}</Text>
+          <View style={{ flexDirection: rowDir, alignItems: 'center', gap: 5 }}>
+            <NexusIcon name="reset" size={13} />
+            <Text style={styles.resetBtnText}>{strings.editing.resetSection}</Text>
+          </View>
         </Pressable>
         <Pressable
           onPress={() => onResetAll?.()}
           disabled={!anyModified}
           style={[styles.resetBtn, styles.resetAllBtn, !anyModified && styles.resetDisabled]}
         >
-          <Text style={[styles.resetBtnText, anyModified && { color: COLORS.danger }]}>
-            {strings.editing.resetAll}
-          </Text>
+          <View style={{ flexDirection: rowDir, alignItems: 'center', gap: 5 }}>
+            <NexusIcon name="reset" size={13} />
+            <Text style={[styles.resetBtnText, anyModified && { color: COLORS.danger }]}>
+              {strings.editing.resetAll}
+            </Text>
+          </View>
         </Pressable>
       </View>
     </View>

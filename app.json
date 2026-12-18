@@ -6,11 +6,17 @@
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
     "newArchEnabled": true,
+    "backgroundColor": "#090D14",
     "icon": "./assets/branding/app-icon.png",
     "splash": {
       "image": "./assets/branding/splash.png",
       "resizeMode": "contain",
       "backgroundColor": "#090D14"
+    },
+    "androidStatusBar": {
+      "backgroundColor": "#090D14",
+      "barStyle": "light-content",
+      "translucent": false
     },
     "ios": {
       "supportsTablet": true,
@@ -18,12 +24,24 @@
     },
     "android": {
       "package": "com.nexus.characterengine",
+      "backgroundColor": "#090D14",
       "adaptiveIcon": {
         "foregroundImage": "./assets/branding/adaptive-icon.png",
         "backgroundImage": "./assets/branding/adaptive-background.png",
         "monochromeImage": "./assets/branding/monochrome-icon.png",
         "backgroundColor": "#090D14"
       }
-    }
+    },
+    "plugins": [
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/branding/splash.png",
+          "backgroundColor": "#090D14",
+          "imageWidth": 260,
+          "resizeMode": "contain"
+        }
+      ]
+    ]
   }
 }

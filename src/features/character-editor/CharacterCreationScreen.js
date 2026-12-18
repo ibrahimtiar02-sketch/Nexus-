@@ -11,6 +11,13 @@ import {
 import CharacterViewport from '../../components/CharacterViewport';
 import ViewportErrorBoundary from '../../components/ViewportErrorBoundary';
 import EditorToolbar from './EditorToolbar';
+import NexusIcon from '../../components/NexusIcon';
+
+const TYPE_ICON_MAP = {
+  male: 'maleTemplate',
+  female: 'femaleTemplate',
+  child: 'childTemplate'
+};
 import {
   getCharacterTypes,
   listCharacterTemplates,
@@ -94,7 +101,10 @@ export default function CharacterCreationScreen({
     <ScrollView contentContainerStyle={styles.content}>
       <View style={[styles.headerRow, { flexDirection: rowDir }]}>
         <View style={{ flex: 1 }}>
-          <Text style={[styles.title, { textAlign }]}>{strings.creation.title}</Text>
+          <View style={{ flexDirection: rowDir, alignItems: 'center', gap: 7 }}>
+            <NexusIcon name="characterCreation" size={18} />
+            <Text style={[styles.title, { textAlign }]}>{strings.creation.title}</Text>
+          </View>
           <Text style={[styles.subtitle, { textAlign }]}>{strings.creation.subtitle}</Text>
         </View>
         <Pressable onPress={onCancel} style={styles.cancelButton}>
@@ -114,9 +124,12 @@ export default function CharacterCreationScreen({
                 onPress={() => handleSelectType(type)}
                 style={[styles.typeChip, active && styles.typeChipActive]}
               >
-                <Text style={[styles.typeChipText, active && styles.typeChipTextActive]}>
-                  {strings.characterTypes[type] || type}
-                </Text>
+                <View style={{ flexDirection: rowDir, alignItems: 'center', gap: 5 }}>
+                  <NexusIcon name={TYPE_ICON_MAP[type] || 'maleTemplate'} size={15} />
+                  <Text style={[styles.typeChipText, active && styles.typeChipTextActive]}>
+                    {strings.characterTypes[type] || type}
+                  </Text>
+                </View>
               </Pressable>
             );
           })}

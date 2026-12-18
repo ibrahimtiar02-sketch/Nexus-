@@ -10,6 +10,7 @@ import {
   TextInput,
   Alert,
   Platform,
+  StatusBar as RNStatusBar,
   useWindowDimensions
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
@@ -42,6 +43,13 @@ import {
 import { getStrings, isRTL } from './src/i18n/translations';
 import { BRAND_COLORS } from './src/theme/brandTheme';
 import brandLogo from './assets/branding/logo-transparent.png';
+import NexusIcon from './src/components/NexusIcon';
+
+const CHARACTER_ICON_MAP = {
+  male: 'maleTemplate',
+  female: 'femaleTemplate',
+  child: 'childTemplate'
+};
 
 const COLORS = {
   bg: BRAND_COLORS.deepSpaceNavy,
@@ -57,8 +65,9 @@ const COLORS = {
 };
 
 const TAB_KEYS = ['studio', 'characters', 'animation', 'export'];
+const ANDROID_TOP_INSET = Platform.OS === 'android' ? (RNStatusBar.currentHeight || 36) : 0;
 
-function ActionButton({ title, onPress, secondary = false, disabled = false }) {
+function ActionButton({ title, onPress, secondary = false, disabled = false, iconName = null, rowDir = 'row' }) {
   return (
     <Pressable
       onPress={onPress}
@@ -69,7 +78,10 @@ function ActionButton({ title, onPress, secondary = false, disabled = false }) {
         disabled && { opacity: 0.4 }
       ]}
     >
-      <Text style={[styles.actionText, secondary && { color: COLORS.text }]}>{title}</Text>
+      <View style={{ flexDirection: rowDir, alignItems: 'center', justifyContent: 'center', gap: 7 }}>
+        {iconName && <NexusIcon name={iconName} size={15} />}
+        <Text style={[styles.actionText, secondary && { color: COLORS.text }]}>{title}</Text>
+      </View>
     </Pressable>
   );
 }
@@ -297,7 +309,7 @@ export default function App() {
         <Text style={[styles.mutedSmall, { textAlign }]}>
           {strings.characterTypes[activeCharacter?.characterType] || activeCharacter?.characterType} · {activeCharacter?.templateId} (v{activeCharacter?.templateVersion})
         </Text>
-        <ActionButton title={strings.studio.addCharacter} onPress={openCreator} />
+        <ActionButton title={strings.studio.addCharacter} onPress={openCreator} iconName="characterCreation" rowDir={rowDir} />
       </View>
     </ScrollView>
   );
@@ -309,7 +321,7 @@ export default function App() {
         <Text style={styles.pill}>{characters.length} {strings.characters.totalSuffix}</Text>
       </View>
       <Text style={[styles.description, { textAlign }]}>{strings.characters.subtitle}</Text>
-      <ActionButton title={strings.characters.create} onPress={openCreator} />
+      <ActionButton title={strings.characters.create} onPress={openCreator} iconName="characterCreation" rowDir={rowDir} />
       {characters.map((item) => {
         const isActive = item.id === activeId;
         const modified = hasAnyCustomEdits(item);
@@ -323,7 +335,7 @@ export default function App() {
               style={[styles.characterMain, { flexDirection: rowDir }]}
             >
               <View style={styles.avatar}>
-                <Text style={styles.avatarText}>3D</Text>
+                <NexusIcon name={CHARACTER_ICON_MAP[item.characterType] || 'maleTemplate'} size={20} />
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={[styles.characterName, { textAlign }]}>{item.name}</Text>
@@ -384,7 +396,7 @@ export default function App() {
           placeholderTextColor={COLORS.muted}
           style={[styles.textInput, { textAlign }]}
         />
-        <ActionButton title={strings.export.jsonButton} onPress={exportProjectManifest} />
+        <ActionButton title={strings.export.jsonButton} onPress={exportProjectManifest} iconName="save" rowDir={rowDir} />
         <Text style={[styles.description, { textAlign }]}>{strings.export.jsonNote}</Text>
       </View>
       <View style={styles.panel}>
@@ -401,7 +413,7 @@ export default function App() {
 
   return (
     <SafeAreaView style={styles.safe}>
-      <StatusBar style="light" />
+      <StatusBar style="light" backgroundColor={BRAND_COLORS.deepSpaceNavy} translucent={false} />
       <View style={[styles.header, { flexDirection: rowDir }]}>
         <View style={{ flexDirection: rowDir, alignItems: 'center', gap: 9 }}>
           <Image source={brandLogo} style={styles.brandLogo} resizeMode="contain" />
@@ -449,9 +461,15 @@ export default function App() {
             const active = tab === key;
             return (
               <Pressable key={key} onPress={() => setTab(key)} style={styles.tab}>
-                <Text style={[styles.tabText, active && styles.tabTextActive]}>
-                  {strings.tabs[key]}
-                </Text>
+                <View style={{ flexDirection: rowDir, alignItems: 'center', gap: 4 }}>
+                  {key === 'studio' && <NexusIcon name="view3d" size={13} />}
+                  {key === 'characters' && <NexusIcon name="characterCreation" size={13} />}
+                  {key === 'animation' && <NexusIcon name="camera" size={13} />}
+                  {key === 'export' && <NexusIcon name="save" size={13} />}
+                  <Text style={[styles.tabText, active && styles.tabTextActive]}>
+                    {strings.tabs[key]}
+                  </Text>
+                </View>
                 {active && <View style={styles.tabIndicator} />}
               </Pressable>
             );
@@ -466,14 +484,14 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: COLORS.bg },
   header: {
     paddingHorizontal: 16,
-    paddingTop: Platform.OS === 'android' ? 16 : 8,
+    paddingTop: Platform.OS === 'android' ? ANDROID_TOP_INSET + 10 : 8,
     paddingBottom: 10,
     justifyContent: 'space-between',
     alignItems: 'center',
     borderBottomWidth: 1,
     borderBottomColor: '#172031'
   },
-  brandLogo: { width: 32, height: 32 },
+  brandLogo: { width: 34, height: 34, borderRadius: 8 },
   brand: { color: COLORS.text, fontSize: 21, fontWeight: '900', letterSpacing: 2.5 },
   brandSub: { color: COLORS.accent, fontSize: 9, fontWeight: '800', letterSpacing: 1.5, marginTop: 1 },
   headerActions: { alignItems: 'center', gap: 8 },
@@ -622,7 +640,7 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.panel,
     borderTopWidth: 1,
     borderTopColor: COLORS.line,
-    paddingBottom: Platform.OS === 'android' ? 10 : 6,
+    paddingBottom: Platform.OS === 'android' ? 20 : 8,
     paddingTop: 8
   },
   tab: { flex: 1, alignItems: 'center', gap: 6, paddingVertical: 4 },

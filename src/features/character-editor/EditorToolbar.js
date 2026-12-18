@@ -1,5 +1,6 @@
 import React from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
+import NexusIcon from '../../components/NexusIcon';
 
 export default function EditorToolbar({
   interactionMode = 'orbit',
@@ -27,8 +28,9 @@ export default function EditorToolbar({
               <Pressable
                 key={mode}
                 onPress={() => onChangeMode?.(mode)}
-                style={[styles.button, active && styles.activeButton]}
+                style={[styles.button, styles.iconLabelRow, { flexDirection: rowDir }, active && styles.activeButton]}
               >
+                {mode === 'orbit' && <NexusIcon name="camera" size={13} />}
                 <Text style={[styles.buttonText, active && styles.activeText]}>
                   {label}
                 </Text>
@@ -52,7 +54,8 @@ export default function EditorToolbar({
           >
             <Text style={styles.iconText}>+</Text>
           </Pressable>
-          <Pressable onPress={onResetCamera} style={styles.button}>
+          <Pressable onPress={onResetCamera} style={[styles.button, styles.iconLabelRow, { flexDirection: rowDir }]}>
+            <NexusIcon name="reset" size={13} />
             <Text style={styles.buttonText}>{strings.camera.reset}</Text>
           </Pressable>
         </View>
@@ -105,6 +108,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6
   },
+  iconLabelRow: { alignItems: 'center', gap: 5 },
   button: {
     backgroundColor: '#192233',
     borderWidth: 1,
