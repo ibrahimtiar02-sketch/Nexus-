@@ -3,6 +3,7 @@ import {
   SafeAreaView,
   View,
   Text,
+  Image,
   StyleSheet,
   Pressable,
   ScrollView,
@@ -25,21 +26,31 @@ import {
   createCharacter,
   createCharacterFromTemplate,
   normalizeCharacter,
-  hasCustomAdjustments,
+  hasAnyCustomEdits,
   updateCharacterAdjustment,
   resetCharacterPartAdjustment,
-  resetCharacterAdjustments
+  resetCharacterAdjustments,
+  updateCharacterMorph,
+  resetCharacterMorphParam,
+  resetCharacterMorphGroup,
+  resetCharacterMorphs
 } from './src/domain/character';
+import {
+  PART_TO_MORPH_GROUP,
+  MORPH_GROUP_TO_PART
+} from './src/domain/morphParameters';
 import { getStrings, isRTL } from './src/i18n/translations';
+import { BRAND_COLORS } from './src/theme/brandTheme';
+import brandLogo from './assets/branding/logo-transparent.png';
 
 const COLORS = {
-  bg: '#090D14',
+  bg: BRAND_COLORS.deepSpaceNavy,
   panel: '#111824',
   panel2: '#192233',
   line: '#253147',
   text: '#F4F7FB',
   muted: '#8E9DB5',
-  accent: '#6C8DFF',
+  accent: BRAND_COLORS.violetAccent,
   green: '#43C59E',
   orange: '#F2B66D',
   danger: '#E06C75'
@@ -81,6 +92,7 @@ export default function App() {
   const [activeId, setActiveId] = useState('char-1');
   const [projectName, setProjectName] = useState('My Game Project');
   const [selectedPart, setSelectedPart] = useState('torso');
+  const [activeMorphGroup, setActiveMorphGroup] = useState('body');
   const [interactionMode, setInteractionMode] = useState('orbit');
   const [activePreset, setActivePreset] = useState('default');
   const viewportRef = useRef(null);
@@ -102,6 +114,7 @@ export default function App() {
     setCharacters((current) => [...current, item]);
     setActiveId(item.id);
     setSelectedPart('torso');
+    setActiveMorphGroup('body');
     setActivePreset('default');
     setShowCreator(false);
     setTab('studio');
@@ -137,9 +150,39 @@ export default function App() {
     ));
   };
 
+  const handleSelectBodyPart = (part) => {
+    setSelectedPart(part);
+    const mappedGroup = PART_TO_MORPH_GROUP[part];
+    if (mappedGroup) setActiveMorphGroup(mappedGroup);
+  };
+
+  const handleChangeMorphGroup = (group) => {
+    setActiveMorphGroup(group);
+    const mappedPart = MORPH_GROUP_TO_PART[group];
+    if (mappedPart) setSelectedPart(mappedPart);
+  };
+
+  const handleChangeMorph = (group, key, value) => {
+    setCharacters((current) => current.map((item) =>
+      item.id === activeId ? updateCharacterMorph(item, group, key, value) : item
+    ));
+  };
+
+  const handleResetMorphParam = (group, key) => {
+    setCharacters((current) => current.map((item) =>
+      item.id === activeId ? resetCharacterMorphParam(item, group, key) : item
+    ));
+  };
+
+  const handleResetMorphGroup = (group) => {
+    setCharacters((current) => current.map((item) =>
+      item.id === activeId ? resetCharacterMorphGroup(item, group) : item
+    ));
+  };
+
   const handleResetAll = () => {
     setCharacters((current) => current.map((item) =>
-      item.id === activeId ? resetCharacterAdjustments(item) : item
+      item.id === activeId ? resetCharacterMorphs(resetCharacterAdjustments(item)) : item
     ));
   };
 
@@ -158,11 +201,11 @@ export default function App() {
       const manifest = {
         schemaVersion: CHARACTER_SCHEMA_VERSION,
         application: 'NEXUS CHARACTER ENGINE',
-        phase: 'phase-2',
+        phase: 'phase-3',
         projectName,
         exportedAt: new Date().toISOString(),
         characters,
-        note: 'Project manifest only (includes characterType, templateId, templateVersion, and per-character proportions). Not a 3D mesh export.'
+        note: 'Project manifest only (includes characterType, templateId, templateVersion, body/face/limb morphs, and part adjustments). Not a 3D mesh export.'
       };
       const fileUri = `${FileSystem.documentDirectory}nexus-project-manifest.json`;
       await FileSystem.writeAsStringAsync(fileUri, JSON.stringify(manifest, null, 2));
@@ -191,9 +234,10 @@ export default function App() {
             key={activeCharacter?.id}
             templateId={activeCharacter?.templateId || 'adult-male-v1'}
             adjustments={activeCharacter?.adjustments || {}}
+            morphs={activeCharacter?.morphs || {}}
             selectedPart={selectedPart}
             interactionMode={interactionMode}
-            onSelectPart={setSelectedPart}
+            onSelectPart={handleSelectBodyPart}
             onCameraPresetChange={setActivePreset}
             strings={strings.viewport}
             isRtl={rtl}
@@ -215,10 +259,11 @@ export default function App() {
 
       <PartInspector
         character={activeCharacter}
-        selectedPart={selectedPart}
-        onSelectPart={setSelectedPart}
-        onAdjustDimension={handleAdjustDimension}
-        onResetPart={handleResetPart}
+        activeGroup={activeMorphGroup}
+        onChangeGroup={handleChangeMorphGroup}
+        onChangeMorph={handleChangeMorph}
+        onResetParam={handleResetMorphParam}
+        onResetGroup={handleResetMorphGroup}
         onResetAll={handleResetAll}
         strings={strings}
         isRtl={rtl}
@@ -267,7 +312,7 @@ export default function App() {
       <ActionButton title={strings.characters.create} onPress={openCreator} />
       {characters.map((item) => {
         const isActive = item.id === activeId;
-        const modified = hasCustomAdjustments(item);
+        const modified = hasAnyCustomEdits(item);
         return (
           <View
             key={item.id}
@@ -358,9 +403,12 @@ export default function App() {
     <SafeAreaView style={styles.safe}>
       <StatusBar style="light" />
       <View style={[styles.header, { flexDirection: rowDir }]}>
-        <View style={{ alignItems: rtl ? 'flex-end' : 'flex-start' }}>
-          <Text style={styles.brand}>NEXUS</Text>
-          <Text style={styles.brandSub}>{strings.brandSub}</Text>
+        <View style={{ flexDirection: rowDir, alignItems: 'center', gap: 9 }}>
+          <Image source={brandLogo} style={styles.brandLogo} resizeMode="contain" />
+          <View style={{ alignItems: rtl ? 'flex-end' : 'flex-start' }}>
+            <Text style={styles.brand}>NEXUS</Text>
+            <Text style={[styles.brandSub, { color: BRAND_COLORS.electricCyan }]}>{strings.brandSub}</Text>
+          </View>
         </View>
         <View style={[styles.headerActions, { flexDirection: rowDir }]}>
           <Pressable
@@ -425,6 +473,7 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: '#172031'
   },
+  brandLogo: { width: 32, height: 32 },
   brand: { color: COLORS.text, fontSize: 21, fontWeight: '900', letterSpacing: 2.5 },
   brandSub: { color: COLORS.accent, fontSize: 9, fontWeight: '800', letterSpacing: 1.5, marginTop: 1 },
   headerActions: { alignItems: 'center', gap: 8 },

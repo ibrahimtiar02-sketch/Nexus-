@@ -4,7 +4,7 @@ const STRINGS = {
   ar: {
     brandSub: 'محرك الشخصيات ثلاثي الأبعاد',
     localBadge: 'مشروع محلي',
-    phaseBadge: 'المرحلة 2',
+    phaseBadge: 'المرحلة 3',
     languageToggle: 'EN',
     tabs: {
       studio: 'الاستوديو',
@@ -49,7 +49,7 @@ const STRINGS = {
       selectedLabel: 'الجزء المختار',
       resetPart: 'إعادة ضبط الجزء',
       resetAll: 'إعادة ضبط الكل',
-      prototypeNote: 'تعديل على مستوى المجموعات فقط — النحت التفصيلي للوجه والعضلات والملابس في مراحل لاحقة.',
+      prototypeNote: 'تعديل بارامتري حقيقي للجسم والوجه والأطراف — الملابس والشعر المتقدم وRigging في مراحل لاحقة.',
       activeCharacter: 'الشخصية النشطة',
       namePlaceholder: 'اسم الشخصية',
       statsCharacters: 'الشخصيات',
@@ -83,6 +83,72 @@ const STRINGS = {
         'تحريك تعبيرات الوجه (Facial Animation)'
       ]
     },
+    editing: {
+      title: 'محرر التخصيص التشريحي',
+      controlsSuffix: 'ضوابط',
+      resetSection: 'إعادة ضبط القسم',
+      resetAll: 'إعادة ضبط الكل',
+      groups: {
+        body: 'الجسم',
+        face: 'الوجه',
+        arms: 'الذراعان',
+        legs: 'الساقان'
+      },
+      params: {
+        body: {
+          bodyHeight: 'طول الجسم',
+          overallBodyWidth: 'عرض الجسم العام',
+          shoulderWidth: 'عرض الكتفين',
+          chestWidth: 'عرض الصدر',
+          chestDepth: 'عمق الصدر',
+          waistWidth: 'عرض الخصر',
+          waistDepth: 'عمق الخصر',
+          hipWidth: 'عرض الحوض',
+          pelvisWidth: 'عرض الورك السفلي',
+          neckThickness: 'سُمك الرقبة',
+          bodyProportions: 'تناسب الجذع والساقين'
+        },
+        face: {
+          headWidth: 'عرض الرأس',
+          headHeight: 'ارتفاع الرأس',
+          headDepth: 'عمق الرأس',
+          faceWidth: 'عرض الوجه',
+          jawWidth: 'عرض الفك',
+          chinLength: 'طول الذقن',
+          cheekWidth: 'عرض الخدين',
+          eyeSize: 'حجم العينين',
+          eyeSpacing: 'المسافة بين العينين',
+          eyePosition: 'موضع العينين',
+          noseWidth: 'عرض الأنف',
+          noseLength: 'طول الأنف',
+          mouthWidth: 'عرض الفم',
+          mouthPosition: 'موضع الفم',
+          earSize: 'حجم الأذنين',
+          earPosition: 'موضع الأذنين'
+        },
+        arms: {
+          shoulderSize: 'حجم الكتف',
+          upperArmLength: 'طول العضد',
+          upperArmThickness: 'سُمك العضد',
+          forearmLength: 'طول الساعد',
+          forearmThickness: 'سُمك الساعد',
+          wristSize: 'حجم المعصم',
+          handSize: 'حجم اليدين',
+          armPosition: 'موضع الذراعين'
+        },
+        legs: {
+          thighLength: 'طول الفخذين',
+          thighThickness: 'سُمك الفخذين',
+          kneePosition: 'موضع الركبتين',
+          shinLength: 'طول الساقين',
+          shinThickness: 'سُمك الساقين',
+          ankleSize: 'حجم الكاحلين',
+          footLength: 'طول القدمين',
+          footWidth: 'عرض القدمين',
+          legPosition: 'موضع الساقين'
+        }
+      }
+    },
     characterTypes: {
       male: 'رجل',
       female: 'امرأة',
@@ -110,7 +176,7 @@ const STRINGS = {
       projectName: 'اسم المشروع',
       projectPlaceholder: 'اسم المشروع',
       jsonButton: 'تصدير بيانات المشروع (JSON)',
-      jsonNote: 'يُصدّر هذا الزر ملف بيانات JSON يتضمن الشخصيات ونوعها ومعرّف القالب وأبعادها الحالية. لا يُصدّر ملف مجسم 3D في المرحلة الثانية.',
+      jsonNote: 'يُصدّر هذا الزر ملف بيانات JSON يتضمن الشخصيات ونوعها ومعرّف القالب وتعديلات الجسم والوجه والأطراف. لا يُصدّر ملف مجسم 3D في المرحلة الثالثة.',
       plannedTitle: 'صيغ مستقبلية (غير مفعّلة بعد)',
       plannedTag: 'مخطط',
       exportDoneTitle: 'تم إنشاء الملف',
@@ -129,7 +195,7 @@ const STRINGS = {
   en: {
     brandSub: '3D CHARACTER ENGINE',
     localBadge: 'LOCAL PROJECT',
-    phaseBadge: 'PHASE 2',
+    phaseBadge: 'PHASE 3',
     languageToggle: 'AR',
     tabs: {
       studio: 'Studio',
@@ -174,7 +240,7 @@ const STRINGS = {
       selectedLabel: 'Selected',
       resetPart: 'Reset Part',
       resetAll: 'Reset All',
-      prototypeNote: 'Group-level proportions only — detailed face sculpting, muscles, and clothing are deferred to later phases.',
+      prototypeNote: 'Real parametric body, face, and limb editing — clothing, advanced hair, and rigging are deferred to later phases.',
       activeCharacter: 'Active Character',
       namePlaceholder: 'Character name',
       statsCharacters: 'Characters',
@@ -208,6 +274,72 @@ const STRINGS = {
         'Facial animation & blend shapes'
       ]
     },
+    editing: {
+      title: 'Parametric Character Editor',
+      controlsSuffix: 'controls',
+      resetSection: 'Reset Section',
+      resetAll: 'Reset All',
+      groups: {
+        body: 'Body',
+        face: 'Face',
+        arms: 'Arms',
+        legs: 'Legs'
+      },
+      params: {
+        body: {
+          bodyHeight: 'Body Height',
+          overallBodyWidth: 'Overall Body Width',
+          shoulderWidth: 'Shoulder Width',
+          chestWidth: 'Chest Width',
+          chestDepth: 'Chest Depth',
+          waistWidth: 'Waist Width',
+          waistDepth: 'Waist Depth',
+          hipWidth: 'Hip Width',
+          pelvisWidth: 'Pelvis Width',
+          neckThickness: 'Neck Thickness',
+          bodyProportions: 'Body Proportions'
+        },
+        face: {
+          headWidth: 'Head Width',
+          headHeight: 'Head Height',
+          headDepth: 'Head Depth',
+          faceWidth: 'Face Width',
+          jawWidth: 'Jaw Width',
+          chinLength: 'Chin Length',
+          cheekWidth: 'Cheek Width',
+          eyeSize: 'Eye Size',
+          eyeSpacing: 'Eye Spacing',
+          eyePosition: 'Eye Position',
+          noseWidth: 'Nose Width',
+          noseLength: 'Nose Length',
+          mouthWidth: 'Mouth Width',
+          mouthPosition: 'Mouth Position',
+          earSize: 'Ear Size',
+          earPosition: 'Ear Position'
+        },
+        arms: {
+          shoulderSize: 'Shoulder Size',
+          upperArmLength: 'Upper Arm Length',
+          upperArmThickness: 'Upper Arm Thickness',
+          forearmLength: 'Forearm Length',
+          forearmThickness: 'Forearm Thickness',
+          wristSize: 'Wrist Size',
+          handSize: 'Hand Size',
+          armPosition: 'Arm Position'
+        },
+        legs: {
+          thighLength: 'Thigh Length',
+          thighThickness: 'Thigh Thickness',
+          kneePosition: 'Knee Position',
+          shinLength: 'Shin Length',
+          shinThickness: 'Shin Thickness',
+          ankleSize: 'Ankle Size',
+          footLength: 'Foot Length',
+          footWidth: 'Foot Width',
+          legPosition: 'Leg Position'
+        }
+      }
+    },
     characterTypes: {
       male: 'Male',
       female: 'Female',
@@ -235,7 +367,7 @@ const STRINGS = {
       projectName: 'Project Name',
       projectPlaceholder: 'Project name',
       jsonButton: 'Export Project Manifest (JSON)',
-      jsonNote: 'Exports real JSON metadata including character type, template ID/version, and current proportions. Does not export 3D mesh geometry in Phase 2.',
+      jsonNote: 'Exports real JSON metadata including character type, template ID/version, and body/face/limb edits. Does not export 3D mesh geometry in Phase 3.',
       plannedTitle: 'Future Formats (Not Implemented)',
       plannedTag: 'PLANNED',
       exportDoneTitle: 'Export Created',

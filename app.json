@@ -6,10 +6,24 @@
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
     "newArchEnabled": true,
-    "ios": { "supportsTablet": true },
+    "icon": "./assets/branding/app-icon.png",
+    "splash": {
+      "image": "./assets/branding/splash.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#090D14"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "icon": "./assets/branding/app-icon.png"
+    },
     "android": {
       "package": "com.nexus.characterengine",
-      "adaptiveIcon": { "backgroundColor": "#10131B" }
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/branding/adaptive-icon.png",
+        "backgroundImage": "./assets/branding/adaptive-background.png",
+        "monochromeImage": "./assets/branding/monochrome-icon.png",
+        "backgroundColor": "#090D14"
+      }
     }
   }
 }

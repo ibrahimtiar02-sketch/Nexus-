@@ -13,6 +13,7 @@ import * as THREE from 'three';
 import {
   createHumanoid,
   applyBodyAdjustments,
+  applyCharacterMorphs,
   highlightBodyPart,
   disposeObjectTree
 } from '../engine/createHumanoid';
@@ -42,6 +43,7 @@ function getTouchDistance(touches) {
 const CharacterViewport = forwardRef(function CharacterViewport(
   {
     adjustments = {},
+    morphs = {},
     templateId = 'adult-male-v1',
     selectedPart = 'torso',
     interactionMode = 'orbit',
@@ -69,6 +71,8 @@ const CharacterViewport = forwardRef(function CharacterViewport(
   adjustmentsRef.current = adjustments;
   const templateIdRef = useRef(templateId);
   templateIdRef.current = templateId;
+  const morphsRef = useRef(morphs);
+  morphsRef.current = morphs;
   const selectedPartRef = useRef(selectedPart);
   selectedPartRef.current = selectedPart;
   const modeRef = useRef(interactionMode);
@@ -268,7 +272,7 @@ const CharacterViewport = forwardRef(function CharacterViewport(
       cameraRef.current = studio.camera;
       resizeStudioCamera(studio.camera, width, heightPx);
 
-      character = createHumanoid(adjustmentsRef.current, { templateId: templateIdRef.current });
+      character = createHumanoid(adjustmentsRef.current, { templateId: templateIdRef.current }, morphsRef.current);
       scene.add(character);
       characterRef.current = character;
       highlightBodyPart(character, selectedPartRef.current);
@@ -368,11 +372,16 @@ const CharacterViewport = forwardRef(function CharacterViewport(
 
     scene.remove(currentChar);
     disposeObjectTree(currentChar);
-    const nextChar = createHumanoid(adjustmentsRef.current, { templateId });
+    const nextChar = createHumanoid(adjustmentsRef.current, { templateId }, morphsRef.current);
     scene.add(nextChar);
     characterRef.current = nextChar;
     highlightBodyPart(nextChar, selectedPartRef.current);
   }, [templateId]);
+
+  useEffect(() => {
+    if (!characterRef.current) return;
+    applyCharacterMorphs(characterRef.current, morphs);
+  }, [morphs]);
 
   useEffect(() => {
     if (!characterRef.current) return;

@@ -3,8 +3,20 @@ import {
   getDefaultTemplateForType,
   isValidCharacterType
 } from './characterTemplates.js';
+import {
+  createDefaultMorphs,
+  normalizeMorphs,
+  cloneMorphs,
+  setMorphParameter,
+  resetMorphParameter,
+  resetMorphGroup,
+  resetAllMorphs,
+  hasCustomMorphs
+} from './morphParameters.js';
 
-export const CHARACTER_SCHEMA_VERSION = '2.0.0';
+export const CHARACTER_SCHEMA_VERSION = '3.1.0';
+export const PHASE3_0_SCHEMA_VERSION = '3.0.0';
+export const PHASE2_SCHEMA_VERSION = '2.0.0';
 export const LEGACY_SCHEMA_VERSION = '1.0.0';
 export const BODY_PART_IDS = ['head', 'torso', 'arms', 'legs'];
 export const DIMENSION_IDS = ['width', 'height', 'depth'];
@@ -57,6 +69,7 @@ export function createCharacter(name = 'New Character', options = {}) {
     createdAt: options.createdAt || now,
     updatedAt: options.updatedAt || now,
     adjustments: options.adjustments ? cloneAdjustments(options.adjustments) : {},
+    morphs: options.morphs ? cloneMorphs(options.morphs, characterType) : createDefaultMorphs(),
     model: {
       primitive: 'humanoid-template',
       templateId,
@@ -92,6 +105,11 @@ export function isLegacyPhase1Character(record) {
   return record.schemaVersion === LEGACY_SCHEMA_VERSION || !record.templateId || !record.characterType;
 }
 
+export function isLegacyPhase2Character(record) {
+  if (!record || typeof record !== 'object') return false;
+  return record.schemaVersion === PHASE2_SCHEMA_VERSION || !record.morphs;
+}
+
 export function normalizeCharacter(record) {
   if (!record || typeof record !== 'object') return null;
   const template = resolveCharacterTemplateMeta({
@@ -99,18 +117,24 @@ export function normalizeCharacter(record) {
     characterType: record.characterType || record.model?.characterType
   });
   const now = new Date().toISOString();
+  const characterType = isValidCharacterType(record.characterType) ? record.characterType : template.type;
+  const isP1 = isLegacyPhase1Character(record);
+  const isP2 = !isP1 && isLegacyPhase2Character(record);
+  const isP30 = !isP1 && !isP2 && record.schemaVersion === PHASE3_0_SCHEMA_VERSION;
+
   return {
     ...record,
     id: record.id || `char-${sequence++}`,
     name: String(record.name || 'Character'),
     kind: record.kind || 'humanoid',
-    characterType: isValidCharacterType(record.characterType) ? record.characterType : template.type,
+    characterType,
     templateId: record.templateId || template.id,
     templateVersion: record.templateVersion || template.version,
     schemaVersion: CHARACTER_SCHEMA_VERSION,
     createdAt: record.createdAt || now,
     updatedAt: record.updatedAt || record.createdAt || now,
     adjustments: cloneAdjustments(record.adjustments || {}),
+    morphs: normalizeMorphs(record.morphs || {}, characterType),
     model: {
       ...(record.model || {}),
       primitive: record.model?.primitive === 'humanoid-prototype'
@@ -118,7 +142,7 @@ export function normalizeCharacter(record) {
         : (record.model?.primitive || 'humanoid-template'),
       templateId: record.templateId || template.id,
       templateVersion: record.templateVersion || template.version,
-      characterType: isValidCharacterType(record.characterType) ? record.characterType : template.type,
+      characterType,
       units: record.model?.units || 'meters',
       scale: Array.isArray(record.model?.scale) ? [...record.model.scale] : [1, 1, 1]
     },
@@ -127,7 +151,13 @@ export function normalizeCharacter(record) {
     materials: Array.isArray(record.materials) ? [...record.materials] : [],
     metadata: {
       ...(record.metadata || {}),
-      ...(isLegacyPhase1Character(record) ? { migratedFromSchema: record.schemaVersion || LEGACY_SCHEMA_VERSION } : {})
+      ...(isP1
+        ? { migratedFromSchema: record.schemaVersion || LEGACY_SCHEMA_VERSION }
+        : isP2
+          ? { migratedFromSchema: record.schemaVersion || PHASE2_SCHEMA_VERSION }
+          : isP30
+            ? { migratedFromSchema: PHASE3_0_SCHEMA_VERSION }
+            : {})
     }
   };
 }
@@ -161,6 +191,10 @@ export function hasCustomAdjustments(character) {
     if (!dims) return false;
     return DIMENSION_IDS.some((dim) => clampDimension(dims[dim] ?? 1) !== 1);
   });
+}
+
+export function hasAnyCustomEdits(character) {
+  return hasCustomAdjustments(character) || hasCustomMorphs(character?.morphs, null, character?.characterType);
 }
 
 export function updateCharacterAdjustment(character, part, dimension, delta) {
@@ -200,5 +234,47 @@ export function resetCharacterAdjustments(character) {
     ...character,
     updatedAt: new Date().toISOString(),
     adjustments: {}
+  };
+}
+
+export function updateCharacterMorph(character, group, key, value) {
+  if (!character) return character;
+  const nextMorphs = setMorphParameter(character.morphs, group, key, value, character.characterType);
+  if (nextMorphs === character.morphs) return character;
+  return {
+    ...character,
+    updatedAt: new Date().toISOString(),
+    morphs: nextMorphs
+  };
+}
+
+export function resetCharacterMorphParam(character, group, key) {
+  if (!character) return character;
+  const nextMorphs = resetMorphParameter(character.morphs, group, key, character.characterType);
+  if (nextMorphs === character.morphs) return character;
+  return {
+    ...character,
+    updatedAt: new Date().toISOString(),
+    morphs: nextMorphs
+  };
+}
+
+export function resetCharacterMorphGroup(character, group) {
+  if (!character) return character;
+  const nextMorphs = resetMorphGroup(character.morphs, group, character.characterType);
+  if (nextMorphs === character.morphs) return character;
+  return {
+    ...character,
+    updatedAt: new Date().toISOString(),
+    morphs: nextMorphs
+  };
+}
+
+export function resetCharacterMorphs(character) {
+  if (!character) return character;
+  return {
+    ...character,
+    updatedAt: new Date().toISOString(),
+    morphs: resetAllMorphs()
   };
 }
