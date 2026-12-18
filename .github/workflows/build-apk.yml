@@ -1,113 +1,31 @@
-name: Build Signed Android Release APK & AAB
+name: Unzip Project
 
 on:
   workflow_dispatch:
-  push:
-    branches: [ main ]
+
+permissions:
+  contents: write
 
 jobs:
-  build-release:
+  unzip:
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 20
-
-      - name: Setup Java 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 17
-
-      - name: Install dependencies
-        run: npm install --legacy-peer-deps
-
-      - name: Check Expo dependencies & config
+      - name: Extract zip into repo root
         run: |
-          npx expo-doctor || true
-          npx expo install --check || true
+          ZIP=$(ls *.zip | head -n 1)
+          echo "Extracting: $ZIP"
+          unzip -q "$ZIP" -d /tmp/extracted
+          SRC=$(dirname "$(find /tmp/extracted -name package.json -not -path '*/node_modules/*' -print -quit)")
+          echo "Project root inside zip: $SRC"
+          rsync -a --exclude='.git' --exclude='.github' "$SRC"/ ./
+          git rm -q "$ZIP"
 
-      - name: Generate Android project (Prebuild)
-        run: npx expo prebuild --platform android --non-interactive
-
-      - name: Decode Release Keystore (if GitHub Secrets are configured)
-        env:
-          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      - name: Commit and push
         run: |
-          if [ -n "$KEYSTORE_B64" ]; then
-            echo "$KEYSTORE_B64" | base64 -d > android/app/release.keystore
-            echo "HAS_RELEASE_KEYSTORE=true" >> $GITHUB_ENV
-          else
-            echo "HAS_RELEASE_KEYSTORE=false" >> $GITHUB_ENV
-            echo "WARNING: ANDROID_KEYSTORE_BASE64 secret not set. Gradle will use default template release signing."
-          fi
-
-      - name: Build Production Release APK (embeds index.android.bundle)
-        working-directory: android
-        env:
-          NODE_ENV: production
-          ORG_GRADLE_PROJECT_android.enableProguardInReleaseBuilds: "false"
-        run: |
-          if [ "$HAS_RELEASE_KEYSTORE" = "true" ]; then
-            ./gradlew assembleRelease --no-daemon \
-              -Pandroid.injected.signing.store.file="$(pwd)/app/release.keystore" \
-              -Pandroid.injected.signing.store.password="${{ secrets.ANDROID_KEYSTORE_PASSWORD }}" \
-              -Pandroid.injected.signing.key.alias="${{ secrets.ANDROID_KEY_ALIAS }}" \
-              -Pandroid.injected.signing.key.password="${{ secrets.ANDROID_KEY_PASSWORD }}"
-          else
-            ./gradlew assembleRelease --no-daemon
-          fi
-
-      - name: Build Production Release AAB (Google Play)
-        working-directory: android
-        env:
-          NODE_ENV: production
-        run: |
-          if [ "$HAS_RELEASE_KEYSTORE" = "true" ]; then
-            ./gradlew bundleRelease --no-daemon \
-              -Pandroid.injected.signing.store.file="$(pwd)/app/release.keystore" \
-              -Pandroid.injected.signing.store.password="${{ secrets.ANDROID_KEYSTORE_PASSWORD }}" \
-              -Pandroid.injected.signing.key.alias="${{ secrets.ANDROID_KEY_ALIAS }}" \
-              -Pandroid.injected.signing.key.password="${{ secrets.ANDROID_KEY_PASSWORD }}"
-          else
-            ./gradlew bundleRelease --no-daemon
-          fi
-
-      - name: Verify Release APK bundle & signature
-        run: |
-          APK_PATH="android/app/build/outputs/apk/release/app-release.apk"
-          AAB_PATH="android/app/build/outputs/bundle/release/app-release.aab"
-          test -f "$APK_PATH"
-          test -f "$AAB_PATH"
-
-          echo "=== Verifying index.android.bundle inside APK ==="
-          unzip -l "$APK_PATH" | grep -q "assets/index.android.bundle" || {
-            echo "ERROR: assets/index.android.bundle is MISSING from app-release.apk!"
-            exit 1
-          }
-          echo "OK: assets/index.android.bundle found inside APK"
-
-          echo "=== Verifying APK digital signature ==="
-          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
-          if [ -n "$APKSIGNER" ]; then
-            "$APKSIGNER" verify --print-certs "$APK_PATH"
-          else
-            jarsigner -verify -verbose "$APK_PATH" | tail -n 5
-          fi
-
-      - name: Upload Signed Release APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: nexus-character-engine-release-apk
-          path: android/app/build/outputs/apk/release/app-release.apk
-
-      - name: Upload Production Release AAB
-        uses: actions/upload-artifact@v4
-        with:
-          name: nexus-character-engine-release-aab
-          path: android/app/build/outputs/bundle/release/app-release.aab
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add -A
+          git commit -m "chore: extract project from zip"
+          git push
