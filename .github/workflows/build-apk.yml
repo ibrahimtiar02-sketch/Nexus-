@@ -97,18 +97,18 @@ jobs:
 
           echo "=== Verifying index.android.bundle inside APK ==="
           APK_ENTRIES=$(unzip -Z1 "$APK_PATH")
-          echo "$APK_ENTRIES" | grep -qx "assets/index.android.bundle" || {
+          if ! grep -qxF "assets/index.android.bundle" <<< "$APK_ENTRIES"; then
             echo "ERROR: assets/index.android.bundle is MISSING from app-release.apk!"
             exit 1
-          }
+          fi
           echo "OK: assets/index.android.bundle found inside APK"
 
           echo "=== Verifying index.android.bundle inside AAB ==="
           AAB_ENTRIES=$(unzip -Z1 "$AAB_PATH")
-          echo "$AAB_ENTRIES" | grep -qx "base/assets/index.android.bundle" || {
+          if ! grep -qxF "base/assets/index.android.bundle" <<< "$AAB_ENTRIES"; then
             echo "ERROR: base/assets/index.android.bundle is MISSING from app-release.aab!"
             exit 1
-          }
+          fi
           echo "OK: base/assets/index.android.bundle found inside AAB"
 
           echo "=== Verifying APK digital signature (rejecting Debug cert) ==="
