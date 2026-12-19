@@ -42,6 +42,30 @@ export const DEFAULT_PART_DIMENSIONS = Object.freeze({
 
 let sequence = 1;
 
+function extractNumericCharSuffix(id) {
+  if (typeof id !== 'string') return 0;
+  const m = /^char-(\d+)$/.exec(id.trim());
+  return m ? Number(m[1]) : 0;
+}
+
+export function syncCharacterSequence(existingIds = []) {
+  for (const rawId of existingIds) {
+    const n = extractNumericCharSuffix(rawId);
+    if (n >= sequence) sequence = n + 1;
+  }
+  return sequence;
+}
+
+export function generateUniqueCharacterId(existingIds = []) {
+  const taken = new Set(Array.isArray(existingIds) ? existingIds : []);
+  syncCharacterSequence(taken);
+  let candidate = `char-${sequence++}`;
+  while (taken.has(candidate)) {
+    candidate = `char-${sequence++}`;
+  }
+  return candidate;
+}
+
 export function clampDimension(value) {
   const numeric = Number.isFinite(Number(value)) ? Number(value) : 1;
   const clamped = Math.max(DIMENSION_MIN, Math.min(DIMENSION_MAX, numeric));
@@ -60,7 +84,14 @@ function resolveCharacterTemplateMeta(options = {}) {
 }
 
 export function createCharacter(name = 'New Character', options = {}) {
-  const id = options.id || `char-${sequence++}`;
+  const existingIds = Array.isArray(options.existingIds) ? options.existingIds : [];
+  if (options.id) {
+    syncCharacterSequence([options.id, ...existingIds]);
+  }
+  const taken = new Set(existingIds);
+  const id = (options.id && !taken.has(options.id))
+    ? options.id
+    : generateUniqueCharacterId(existingIds);
   const now = new Date().toISOString();
   const template = resolveCharacterTemplateMeta(options);
   const characterType = isValidCharacterType(options.characterType)

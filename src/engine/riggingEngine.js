@@ -1,22 +1,27 @@
-// Phase 5 — Three.js Rigging & SkinnedMesh Binding Engine
-// Binds the 23-bone THREE.Skeleton to the character's geometry using anatomically
-// scoped smooth normalized skin weights (max 4 influences per vertex), computes
-// exact bindMatrix / bindMatrixInverse / boneInverses, and disposes cleanly.
+// Phase 5 / 5.8 — Three.js Rigging & SkinnedMesh Binding Engine
+// Binds and synchronizes the 23-bone THREE.Skeleton to the character's geometry using
+// anatomically scoped smooth normalized skin weights (max 4 influences per vertex),
+// preserving bone instances, hierarchy, IDs, and saved poses during anatomy updates.
 import * as THREE from 'three';
 import {
   computeGeometrySkinAttributes,
   resolveAllowedBoneIds
 } from '../domain/rigging/skinningWeights.js';
 import { normalizeRigState } from '../domain/rigging/jointConstraints.js';
-import { buildCharacterSkeleton } from './skeletonBuilder.js';
+import {
+  buildCharacterSkeleton,
+  updateSkeletonBindPositions
+} from './skeletonBuilder.js';
 
 export const RIG_ROOT_NAME = 'NEXUS_RIG_ROOT';
 const SKINNED_GROUP_NAME = 'NEXUS_SKINNED_MESH_GROUP';
 
-function collectBindableMeshes(characterRoot) {
+function collectBindableMeshes(characterRoot, { includeHiddenFromRig = false } = {}) {
+  const hiddenSet = new Set(includeHiddenFromRig ? (characterRoot.userData?.rigData?.sourceMeshes || []) : []);
   const meshes = [];
   characterRoot.traverse((obj) => {
-    if (!obj.isMesh || !obj.visible) return;
+    if (!obj.isMesh || obj.isSkinnedMesh) return;
+    if (!obj.visible && !hiddenSet.has(obj)) return;
     if (obj.userData?.selectableBone) return;
     if (obj.name.startsWith('joint:')) return;
     meshes.push(obj);
@@ -66,6 +71,8 @@ function createBoundSkinnedMesh(sourceMesh, boneSegments, skeleton, characterInv
   skinned.name = `skinned:${sourceMesh.name || 'part'}`;
   skinned.userData.partName = sourceMesh.userData?.partName || null;
   skinned.userData.selectable = Boolean(sourceMesh.userData?.selectable);
+  skinned.userData.sourceMeshName = sourceMesh.name || '';
+  skinned.userData.rigBoneId = sourceMesh.userData?.rigBoneId || null;
   skinned.castShadow = true;
   skinned.receiveShadow = true;
 
@@ -78,8 +85,25 @@ function createBoundSkinnedMesh(sourceMesh, boneSegments, skeleton, characterInv
 
 function setSourceMeshesVisibility(sourceMeshes, visible) {
   for (const m of sourceMeshes) {
-    m.visible = visible;
+    if (m) m.visible = visible;
   }
+}
+
+function disposeSkinnedGroupChildren(skinnedGroup) {
+  let geometriesDisposed = 0;
+  if (!skinnedGroup) return geometriesDisposed;
+  const geometries = new Set();
+  skinnedGroup.traverse((obj) => {
+    if (obj.geometry && !geometries.has(obj.geometry)) {
+      geometries.add(obj.geometry);
+      obj.geometry.dispose();
+      geometriesDisposed += 1;
+    }
+  });
+  while (skinnedGroup.children.length > 0) {
+    skinnedGroup.remove(skinnedGroup.children[0]);
+  }
+  return geometriesDisposed;
 }
 
 export function disposeCharacterRig(characterRoot) {
@@ -92,13 +116,7 @@ export function disposeCharacterRig(characterRoot) {
   }
 
   if (rigData.skinnedGroup) {
-    const geometries = new Set();
-    rigData.skinnedGroup.traverse((obj) => {
-      if (obj.geometry && !geometries.has(obj.geometry)) {
-        geometries.add(obj.geometry);
-        obj.geometry.dispose();
-      }
-    });
+    disposeSkinnedGroupChildren(rigData.skinnedGroup);
     if (rigData.skinnedGroup.parent) {
       rigData.skinnedGroup.parent.remove(rigData.skinnedGroup);
     }
@@ -155,7 +173,6 @@ export function buildCharacterRig(characterRoot) {
 
   let skinnedMeshCount = 0;
   for (const mesh of sourceMeshes) {
-    if (mesh.isSkinnedMesh) continue;
     const skinned = createBoundSkinnedMesh(mesh, built.boneSegments, built.skeleton, charInv, skinnedGroup);
     if (skinned) {
       skinnedMeshCount += 1;
@@ -170,10 +187,86 @@ export function buildCharacterRig(characterRoot) {
     skinnedGroup,
     sourceMeshes,
     skinnedMeshCount,
-    hasInverseBindMatrices: Array.isArray(built.skeleton.boneInverses) && built.skeleton.boneInverses.length === built.bones.length
+    hasInverseBindMatrices: Array.isArray(built.skeleton.boneInverses) && built.skeleton.boneInverses.length === built.bones.length,
+    syncStats: {
+      boneUpdates: 0,
+      weightRebuilds: 1,
+      geometriesDisposed: 0
+    }
   };
 
   characterRoot.userData.rigData = rigData;
+  return rigData;
+}
+
+/**
+ * Phase 5.8 — In-place Rig Synchronization after anatomy, adjustment, or appearance changes.
+ * Preserves the exact 23 THREE.Bone instances, hierarchy, bone IDs, helper meshes, and pose rotations.
+ * Only disposes and rebuilds SkinnedMesh geometries/weights when rebindWeights is true.
+ */
+export function updateCharacterRigForGeometry(characterRoot, { updateBones = true, rebindWeights = true } = {}) {
+  const rigData = characterRoot?.userData?.rigData;
+  if (!rigData) return buildCharacterRig(characterRoot);
+
+  if (!rigData.syncStats) {
+    rigData.syncStats = { boneUpdates: 0, weightRebuilds: 0, geometriesDisposed: 0 };
+  }
+
+  // Save current pose rotations before rebinding source meshes in neutral world space
+  const savedRotations = {};
+  for (const [boneId, bone] of Object.entries(rigData.boneMap)) {
+    savedRotations[boneId] = bone.rotation.clone();
+  }
+
+  // 1. Update all 23 THREE.Bone bind positions IN-PLACE when anatomy/adjustments changed
+  if (updateBones) {
+    updateSkeletonBindPositions(rigData, characterRoot);
+    rigData.syncStats.boneUpdates += 1;
+  }
+
+  // 2. Rebind SkinnedMesh geometry & skin weights cleanly when geometry or appearance changed
+  if (rebindWeights && rigData.skinnedGroup) {
+    if (Array.isArray(rigData.sourceMeshes)) {
+      setSourceMeshesVisibility(rigData.sourceMeshes, true);
+    }
+
+    // Temporarily reset bones to neutral bind pose while capturing exact bindMatrixInverse
+    for (const bone of Object.values(rigData.boneMap)) {
+      bone.rotation.set(0, 0, 0);
+    }
+    characterRoot.updateMatrixWorld(true);
+    rigData.skeleton.calculateInverses();
+
+    const disposedCount = disposeSkinnedGroupChildren(rigData.skinnedGroup);
+    rigData.syncStats.geometriesDisposed += disposedCount;
+
+    const charInv = new THREE.Matrix4().copy(characterRoot.matrixWorld).invert();
+    const sourceMeshes = collectBindableMeshes(characterRoot, { includeHiddenFromRig: false });
+
+    let skinnedMeshCount = 0;
+    for (const mesh of sourceMeshes) {
+      const skinned = createBoundSkinnedMesh(mesh, rigData.boneSegments, rigData.skeleton, charInv, rigData.skinnedGroup);
+      if (skinned) {
+        skinnedMeshCount += 1;
+      }
+    }
+
+    setSourceMeshesVisibility(sourceMeshes, false);
+    rigData.sourceMeshes = sourceMeshes;
+    rigData.skinnedMeshCount = skinnedMeshCount;
+    rigData.hasInverseBindMatrices =
+      Array.isArray(rigData.skeleton.boneInverses) &&
+      rigData.skeleton.boneInverses.length === rigData.bones.length;
+    rigData.syncStats.weightRebuilds += 1;
+  }
+
+  // 3. Restore exact saved pose rotations
+  for (const [boneId, rot] of Object.entries(savedRotations)) {
+    const bone = rigData.boneMap[boneId];
+    if (bone) bone.rotation.copy(rot);
+  }
+  rigData.rootBone.updateMatrixWorld(true);
+
   return rigData;
 }
 
@@ -218,6 +311,7 @@ export function getRigSummary(characterRoot) {
     boneCount: rigData.bones.length,
     skinnedMeshCount: rigData.skinnedMeshCount,
     hasInverseBindMatrices: rigData.hasInverseBindMatrices,
-    helperVisible: Boolean(rigData.helperGroup?.visible)
+    helperVisible: Boolean(rigData.helperGroup?.visible),
+    syncStats: rigData.syncStats ? { ...rigData.syncStats } : null
   };
 }

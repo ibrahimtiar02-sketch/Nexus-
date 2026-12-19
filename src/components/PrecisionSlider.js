@@ -2,6 +2,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import { View, Text, StyleSheet, Pressable, PanResponder } from 'react-native';
 import {
   clampAndStep,
+  computeSteppedSliderValue,
   valueToRatio,
   touchXToValue
 } from '../domain/sliderMath.js';
@@ -122,9 +123,25 @@ export default function PrecisionSlider({
   }), []);
 
   const handleStep = (direction) => {
-    const nextValue = clampAndStep(value + direction * step, min, max, step);
-    if (typeof onChange === 'function') {
-      onChange(nextValue);
+    const nextValue = computeSteppedSliderValue(activeValue, direction, min, max, step);
+    if (isDraggingRef.current) {
+      setDragValue(nextValue);
+    }
+    if (typeof onChangeRef.current === 'function') {
+      onChangeRef.current(nextValue);
+    }
+  };
+
+  const handleReset = () => {
+    setDragValue(null);
+    if (isDraggingRef.current) {
+      isDraggingRef.current = false;
+      if (typeof onDragStateChangeRef.current === 'function') {
+        onDragStateChangeRef.current(false);
+      }
+    }
+    if (typeof onReset === 'function') {
+      onReset();
     }
   };
 
@@ -138,7 +155,7 @@ export default function PrecisionSlider({
           </Text>
           {typeof onReset === 'function' && (
             <Pressable
-              onPress={onReset}
+              onPress={handleReset}
               disabled={!isModified}
               style={[styles.resetMiniBtn, !isModified && styles.resetMiniDisabled]}
             >

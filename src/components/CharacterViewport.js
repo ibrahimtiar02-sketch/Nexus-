@@ -12,12 +12,10 @@ import { Renderer } from 'expo-three';
 import * as THREE from 'three';
 import {
   createHumanoid,
-  applyBodyAdjustments,
-  applyCharacterMorphs,
   highlightBodyPart,
   disposeObjectTree
 } from '../engine/createHumanoid';
-import { applyAppearanceToHumanoid } from '../engine/appearanceRenderer';
+import { synchronizeCharacter } from '../engine/characterSyncEngine';
 import {
   buildCharacterRig,
   applyRigPose,
@@ -75,6 +73,7 @@ const CharacterViewport = forwardRef(function CharacterViewport(
   const sceneRef = useRef(null);
   const characterRef = useRef(null);
   const cleanupSessionRef = useRef(null);
+  const pendingSyncFrameRef = useRef(null);
   const layoutSizeRef = useRef({ width: 1, height: 1 });
 
   const adjustmentsRef = useRef(adjustments);
@@ -245,9 +244,34 @@ const CharacterViewport = forwardRef(function CharacterViewport(
   ).current;
 
   const disposeActiveSession = useCallback(() => {
+    if (pendingSyncFrameRef.current !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(pendingSyncFrameRef.current);
+      pendingSyncFrameRef.current = null;
+    }
     if (typeof cleanupSessionRef.current === 'function') {
       cleanupSessionRef.current();
       cleanupSessionRef.current = null;
+    }
+  }, []);
+
+  const scheduleCharacterSync = useCallback(() => {
+    if (pendingSyncFrameRef.current !== null) return;
+    const runSync = () => {
+      pendingSyncFrameRef.current = null;
+      const ch = characterRef.current;
+      if (!ch) return;
+      synchronizeCharacter(ch, {
+        morphs: morphsRef.current,
+        adjustments: adjustmentsRef.current,
+        appearance: appearanceRef.current,
+        rig: rigRef.current,
+        isRigActive: isRigActiveRef.current
+      });
+    };
+    if (typeof requestAnimationFrame === 'function') {
+      pendingSyncFrameRef.current = requestAnimationFrame(runSync);
+    } else {
+      runSync();
     }
   }, []);
 
@@ -305,11 +329,14 @@ const CharacterViewport = forwardRef(function CharacterViewport(
       character = createHumanoid(adjustmentsRef.current, { templateId: templateIdRef.current }, morphsRef.current);
       scene.add(character);
       characterRef.current = character;
-      applyAppearanceToHumanoid(character, appearanceRef.current);
-      if (isRigActiveRef.current || rigRef.current?.showSkeleton) {
-        buildCharacterRig(character);
-        applyRigPose(character, rigRef.current);
-      }
+      synchronizeCharacter(character, {
+        morphs: morphsRef.current,
+        adjustments: adjustmentsRef.current,
+        appearance: appearanceRef.current,
+        rig: rigRef.current,
+        isRigActive: isRigActiveRef.current,
+        forceAppearance: true
+      });
       highlightBodyPart(character, selectedPartRef.current);
 
       const handleContextLost = (event) => {
@@ -414,36 +441,26 @@ const CharacterViewport = forwardRef(function CharacterViewport(
     const nextChar = createHumanoid(adjustmentsRef.current, { templateId }, morphsRef.current);
     scene.add(nextChar);
     characterRef.current = nextChar;
-    applyAppearanceToHumanoid(nextChar, appearanceRef.current);
-    if (isRigActiveRef.current || rigRef.current?.showSkeleton) {
-      buildCharacterRig(nextChar);
-      applyRigPose(nextChar, rigRef.current);
-    }
+    synchronizeCharacter(nextChar, {
+      morphs: morphsRef.current,
+      adjustments: adjustmentsRef.current,
+      appearance: appearanceRef.current,
+      rig: rigRef.current,
+      isRigActive: isRigActiveRef.current,
+      forceAppearance: true
+    });
     highlightBodyPart(nextChar, selectedPartRef.current);
   }, [templateId]);
 
   useEffect(() => {
-    const ch = characterRef.current;
-    if (!ch) return;
-    disposeCharacterRig(ch);
-    applyCharacterMorphs(ch, morphs);
-    applyAppearanceToHumanoid(ch, appearanceRef.current);
-    if (isRigActiveRef.current || rigRef.current?.showSkeleton) {
-      buildCharacterRig(ch);
-      applyRigPose(ch, rigRef.current);
-    }
-  }, [morphs]);
+    if (!characterRef.current) return;
+    scheduleCharacterSync();
+  }, [morphs, scheduleCharacterSync]);
 
   useEffect(() => {
-    const ch = characterRef.current;
-    if (!ch) return;
-    disposeCharacterRig(ch);
-    applyAppearanceToHumanoid(ch, appearance);
-    if (isRigActiveRef.current || rigRef.current?.showSkeleton) {
-      buildCharacterRig(ch);
-      applyRigPose(ch, rigRef.current);
-    }
-  }, [appearance]);
+    if (!characterRef.current) return;
+    scheduleCharacterSync();
+  }, [appearance, scheduleCharacterSync]);
 
   useEffect(() => {
     const ch = characterRef.current;
@@ -460,8 +477,8 @@ const CharacterViewport = forwardRef(function CharacterViewport(
 
   useEffect(() => {
     if (!characterRef.current) return;
-    applyBodyAdjustments(characterRef.current, adjustments);
-  }, [adjustments]);
+    scheduleCharacterSync();
+  }, [adjustments, scheduleCharacterSync]);
 
   useEffect(() => {
     if (!characterRef.current) return;

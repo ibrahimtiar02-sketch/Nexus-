@@ -131,7 +131,8 @@ export default function App() {
   const handleCreateCharacter = ({ templateId, characterType, name }) => {
     const item = createCharacterFromTemplate(templateId, name, {
       characterType,
-      language
+      language,
+      existingIds: characters.map((c) => c.id)
     });
     setCharacters((current) => [...current, item]);
     setActiveId(item.id);

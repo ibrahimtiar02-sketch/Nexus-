@@ -3,16 +3,43 @@
 // - Drag right => ratio increases => thumb moves right => value increases
 // - Drag left  => ratio decreases => thumb moves left  => value decreases
 
-export function clampAndStep(value, min, max, step = 0.01) {
+export function clampAndStep(value, min, max, step = 0.01, anchor = null) {
   const lo = Number.isFinite(Number(min)) ? Number(min) : 0;
   const hi = Number.isFinite(Number(max)) ? Number(max) : 1;
   const st = Number.isFinite(Number(step)) && Number(step) > 0 ? Number(step) : 0.01;
   const numeric = Number.isFinite(Number(value)) ? Number(value) : lo;
-  const clamped = Math.max(lo, Math.min(hi, numeric));
-  const stepped = Math.round((clamped - lo) / st) * st + lo;
-  const bounded = Math.max(lo, Math.min(hi, stepped));
   const decimals = st < 0.01 ? 3 : st < 1 ? 2 : 0;
-  return Number(bounded.toFixed(decimals));
+  const clean = (v) => {
+    const num = Number(v.toFixed(decimals));
+    return Object.is(num, -0) ? 0 : num;
+  };
+
+  if (numeric <= lo) return clean(lo);
+  if (numeric >= hi) return clean(hi);
+
+  // Anchor step grid at 0 whenever range crosses zero (guarantees 0° is always reachable!)
+  const snapOrigin = Number.isFinite(Number(anchor))
+    ? Number(anchor)
+    : (lo < 0 && hi > 0 ? 0 : lo);
+  const stepped = Math.round((numeric - snapOrigin) / st) * st + snapOrigin;
+
+  // Endpoint exact reachability: snap cleanly to true min/max if out-of-range or closer than stepped grid point
+  if (stepped < lo || (Math.abs(numeric - lo) <= st / 2 && Math.abs(numeric - lo) < Math.abs(numeric - stepped))) {
+    return clean(lo);
+  }
+  if (stepped > hi || (Math.abs(hi - numeric) <= st / 2 && Math.abs(hi - numeric) < Math.abs(numeric - stepped))) {
+    return clean(hi);
+  }
+  return clean(Math.max(lo, Math.min(hi, stepped)));
+}
+
+export function computeSteppedSliderValue(activeValue, direction, min, max, step = 0.01, anchor = null) {
+  const lo = Number.isFinite(Number(min)) ? Number(min) : 0;
+  const hi = Number.isFinite(Number(max)) ? Number(max) : 1;
+  const st = Number.isFinite(Number(step)) && Number(step) > 0 ? Number(step) : 0.01;
+  const cur = Number.isFinite(Number(activeValue)) ? Number(activeValue) : lo;
+  const dir = direction >= 0 ? 1 : -1;
+  return clampAndStep(cur + dir * st, lo, hi, st, anchor);
 }
 
 /**

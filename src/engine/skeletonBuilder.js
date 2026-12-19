@@ -1,7 +1,7 @@
-// Phase 5 — Three.js Skeleton Builder
-// Builds a real THREE.Bone hierarchy & THREE.Skeleton directly from the live
-// characterRoot.userData.nodes so bones automatically fit Male, Female, Child,
-// and all 44 anatomical morph parameters.
+// Phase 5 / 5.8 — Three.js Skeleton Builder
+// Builds and updates a real 23-bone THREE.Bone hierarchy & THREE.Skeleton directly
+// from the live characterRoot.userData.nodes and part:* adjustment scales so bones
+// automatically stay synchronized with Male, Female, Child, all 44 morphs, and adjustments.
 import * as THREE from 'three';
 import {
   SKELETON_BONES,
@@ -10,75 +10,119 @@ import {
 
 export const SKELETON_HELPER_GROUP_NAME = 'NEXUS_SKELETON_HELPER_GROUP';
 
-function getWorldPos(node, fallback = [0, 0, 0]) {
+function getPartScale(parts, partName) {
+  const s = parts?.[partName]?.scale;
+  if (!s) return new THREE.Vector3(1, 1, 1);
+  return new THREE.Vector3(
+    Number.isFinite(s.x) ? s.x : 1,
+    Number.isFinite(s.y) ? s.y : 1,
+    Number.isFinite(s.z) ? s.z : 1
+  );
+}
+
+function getEffectivePos(node, partScale, fallback = [0, 0, 0]) {
   if (!node?.position) return new THREE.Vector3(...fallback);
-  return new THREE.Vector3(node.position.x, node.position.y, node.position.z);
+  return new THREE.Vector3(
+    node.position.x * partScale.x,
+    node.position.y * partScale.y,
+    node.position.z * partScale.z
+  );
+}
+
+function getLimbEndpoint(limbMesh, partScale, endSign = -1) {
+  if (!limbMesh?.position || !limbMesh?.quaternion) return null;
+  const baseLen = limbMesh.userData?.baseLength ?? 0.3;
+  const scaledLen = baseLen * (limbMesh.scale?.y || 1);
+  const localDir = new THREE.Vector3(0, endSign * scaledLen * 0.5, 0);
+  localDir.applyQuaternion(limbMesh.quaternion);
+  const p = limbMesh.position.clone().add(localDir);
+  return new THREE.Vector3(p.x * partScale.x, p.y * partScale.y, p.z * partScale.z);
 }
 
 /**
- * Computes world-space bind positions for all 23 skeleton bones from live humanoid nodes.
+ * Computes world-space bind positions for all 23 skeleton bones from live humanoid nodes
+ * AND optional part:* group scales (coarse body adjustments).
+ * Fixes Phase 5 bug where elbow/hip fell back to hard-coded offsets.
  */
-export function extractBoneBindPositions(nodes = {}) {
-  const pelvisP = getWorldPos(nodes.pelvis, [0, 0.92, 0]);
-  const chestP = getWorldPos(nodes.chest, [0, 1.32, 0]);
-  const waistP = nodes.waist ? getWorldPos(nodes.waist) : pelvisP.clone().lerp(chestP, 0.45);
-  const neckP = getWorldPos(nodes.neck, [0, 1.50, 0]);
-  const headP = getWorldPos(nodes.headMesh, [0, 1.66, 0]);
-  const chestHalfY = nodes.chest?.scale?.y || 0.14;
+export function extractBoneBindPositions(nodes = {}, parts = null) {
+  const torsoScale = getPartScale(parts, 'torso');
+  const headScale = getPartScale(parts, 'head');
+  const armsScale = getPartScale(parts, 'arms');
+  const legsScale = getPartScale(parts, 'legs');
+
+  const pelvisP = getEffectivePos(nodes.pelvis, torsoScale, [0, 0.92, 0]);
+  const chestP = getEffectivePos(nodes.chest, torsoScale, [0, 1.32, 0]);
+  const waistP = nodes.waist
+    ? getEffectivePos(nodes.waist, torsoScale)
+    : pelvisP.clone().lerp(chestP, 0.45);
+  const neckP = getEffectivePos(nodes.neck, torsoScale, [0, 1.50, 0]);
+  const headP = getEffectivePos(nodes.headMesh, headScale, [0, 1.66, 0]);
+  const chestHalfY = (nodes.chest?.scale?.y || 0.14) * torsoScale.y;
   const upperChestP = new THREE.Vector3(0, chestP.y + chestHalfY * 0.62, 0);
 
   const leftShoulderP = nodes.arms?.left?.shoulder
-    ? getWorldPos(nodes.arms.left.shoulder)
+    ? getEffectivePos(nodes.arms.left.shoulder, armsScale)
     : new THREE.Vector3(-0.18, upperChestP.y, 0);
   const rightShoulderP = nodes.arms?.right?.shoulder
-    ? getWorldPos(nodes.arms.right.shoulder)
+    ? getEffectivePos(nodes.arms.right.shoulder, armsScale)
     : new THREE.Vector3(0.18, upperChestP.y, 0);
 
   const leftClavicleP = upperChestP.clone().lerp(leftShoulderP, 0.42);
   const rightClavicleP = upperChestP.clone().lerp(rightShoulderP, 0.42);
 
+  // Derive true elbow joint from actual upperArm bottom / forearm top (fixes missing .elbow node bug)
   const leftElbowP = nodes.arms?.left?.elbow
-    ? getWorldPos(nodes.arms.left.elbow)
-    : leftShoulderP.clone().add(new THREE.Vector3(-0.04, -0.28, 0));
+    ? getEffectivePos(nodes.arms.left.elbow, armsScale)
+    : getLimbEndpoint(nodes.arms?.left?.upperArm, armsScale, -1)
+      || getLimbEndpoint(nodes.arms?.left?.forearm, armsScale, 1)
+      || leftShoulderP.clone().add(new THREE.Vector3(-0.04, -0.28, 0));
   const rightElbowP = nodes.arms?.right?.elbow
-    ? getWorldPos(nodes.arms.right.elbow)
-    : rightShoulderP.clone().add(new THREE.Vector3(0.04, -0.28, 0));
+    ? getEffectivePos(nodes.arms.right.elbow, armsScale)
+    : getLimbEndpoint(nodes.arms?.right?.upperArm, armsScale, -1)
+      || getLimbEndpoint(nodes.arms?.right?.forearm, armsScale, 1)
+      || rightShoulderP.clone().add(new THREE.Vector3(0.04, -0.28, 0));
 
   const leftWristP = nodes.arms?.left?.wrist
-    ? getWorldPos(nodes.arms.left.wrist)
+    ? getEffectivePos(nodes.arms.left.wrist, armsScale)
     : leftElbowP.clone().add(new THREE.Vector3(-0.02, -0.26, 0.02));
   const rightWristP = nodes.arms?.right?.wrist
-    ? getWorldPos(nodes.arms.right.wrist)
+    ? getEffectivePos(nodes.arms.right.wrist, armsScale)
     : rightElbowP.clone().add(new THREE.Vector3(0.02, -0.26, 0.02));
 
-  const leftHipX = nodes.legs?.left?.hip
-    ? nodes.legs.left.hip.position.x
-    : (nodes.legs?.left?.thigh?.position?.x ?? -0.10);
-  const rightHipX = nodes.legs?.right?.hip
-    ? nodes.legs.right.hip.position.x
-    : (nodes.legs?.right?.thigh?.position?.x ?? 0.10);
-  const hipY = nodes.legs?.left?.hip?.position?.y ?? pelvisP.y - 0.05;
+  // Derive true hip joints from actual thigh top endpoints (fixes missing .hip node bug)
+  const leftHipP = nodes.legs?.left?.hip
+    ? getEffectivePos(nodes.legs.left.hip, legsScale)
+    : getLimbEndpoint(nodes.legs?.left?.thigh, legsScale, 1)
+      || new THREE.Vector3((nodes.legs?.left?.thigh?.position?.x ?? -0.10) * legsScale.x, pelvisP.y - 0.04, 0);
+  const rightHipP = nodes.legs?.right?.hip
+    ? getEffectivePos(nodes.legs.right.hip, legsScale)
+    : getLimbEndpoint(nodes.legs?.right?.thigh, legsScale, 1)
+      || new THREE.Vector3((nodes.legs?.right?.thigh?.position?.x ?? 0.10) * legsScale.x, pelvisP.y - 0.04, 0);
 
   const leftKneeP = nodes.legs?.left?.knee
-    ? getWorldPos(nodes.legs.left.knee)
-    : new THREE.Vector3(leftHipX, hipY * 0.54, 0);
+    ? getEffectivePos(nodes.legs.left.knee, legsScale)
+    : new THREE.Vector3(leftHipP.x, leftHipP.y * 0.54, 0);
   const rightKneeP = nodes.legs?.right?.knee
-    ? getWorldPos(nodes.legs.right.knee)
-    : new THREE.Vector3(rightHipX, hipY * 0.54, 0);
+    ? getEffectivePos(nodes.legs.right.knee, legsScale)
+    : new THREE.Vector3(rightHipP.x, rightHipP.y * 0.54, 0);
 
   const leftAnkleP = nodes.legs?.left?.ankle
-    ? getWorldPos(nodes.legs.left.ankle)
-    : new THREE.Vector3(leftHipX, 0.08, 0);
+    ? getEffectivePos(nodes.legs.left.ankle, legsScale)
+    : new THREE.Vector3(leftHipP.x, 0.08 * legsScale.y, 0);
   const rightAnkleP = nodes.legs?.right?.ankle
-    ? getWorldPos(nodes.legs.right.ankle)
-    : new THREE.Vector3(rightHipX, 0.08, 0);
+    ? getEffectivePos(nodes.legs.right.ankle, legsScale)
+    : new THREE.Vector3(rightHipP.x, 0.08 * legsScale.y, 0);
 
   const leftToeP = nodes.legs?.left?.foot
-    ? getWorldPos(nodes.legs.left.foot).add(new THREE.Vector3(0, -0.02, nodes.legs.left.foot.scale.z * 0.95))
-    : leftAnkleP.clone().add(new THREE.Vector3(0, -0.05, 0.16));
+    ? getEffectivePos(nodes.legs.left.foot, legsScale).add(
+        new THREE.Vector3(0, -0.02 * legsScale.y, nodes.legs.left.foot.scale.z * legsScale.z * 0.95)
+      )
+    : leftAnkleP.clone().add(new THREE.Vector3(0, -0.05 * legsScale.y, 0.16 * legsScale.z));
   const rightToeP = nodes.legs?.right?.foot
-    ? getWorldPos(nodes.legs.right.foot).add(new THREE.Vector3(0, -0.02, nodes.legs.right.foot.scale.z * 0.95))
-    : rightAnkleP.clone().add(new THREE.Vector3(0, -0.05, 0.16));
+    ? getEffectivePos(nodes.legs.right.foot, legsScale).add(
+        new THREE.Vector3(0, -0.02 * legsScale.y, nodes.legs.right.foot.scale.z * legsScale.z * 0.95)
+      )
+    : rightAnkleP.clone().add(new THREE.Vector3(0, -0.05 * legsScale.y, 0.16 * legsScale.z));
 
   return {
     Root: new THREE.Vector3(0, 0, 0),
@@ -96,8 +140,8 @@ export function extractBoneBindPositions(nodes = {}) {
     RightForearm: rightElbowP,
     LeftHand: leftWristP,
     RightHand: rightWristP,
-    LeftThigh: new THREE.Vector3(leftHipX, hipY, 0),
-    RightThigh: new THREE.Vector3(rightHipX, hipY, 0),
+    LeftThigh: leftHipP,
+    RightThigh: rightHipP,
     LeftCalf: leftKneeP,
     RightCalf: rightKneeP,
     LeftFoot: leftAnkleP,
@@ -134,9 +178,10 @@ export function buildBoneSegments(bindPositions) {
  */
 export function buildCharacterSkeleton(characterRoot) {
   const nodes = characterRoot?.userData?.nodes;
+  const parts = characterRoot?.userData?.parts || null;
   if (!nodes) return null;
 
-  const bindPositions = extractBoneBindPositions(nodes);
+  const bindPositions = extractBoneBindPositions(nodes, parts);
   const boneMap = {};
   const bones = [];
 
@@ -216,4 +261,56 @@ export function buildCharacterSkeleton(characterRoot) {
     jointMeshes,
     jointGeo
   };
+}
+
+/**
+ * Updates all 23 THREE.Bone bind positions IN-PLACE after anatomy/adjustment changes.
+ * Preserves bone object instances, hierarchy, bone IDs, and current saved pose rotations!
+ */
+export function updateSkeletonBindPositions(rigData, characterRoot) {
+  const nodes = characterRoot?.userData?.nodes;
+  const parts = characterRoot?.userData?.parts || null;
+  if (!rigData?.boneMap || !rigData?.rootBone || !rigData?.skeleton || !nodes) {
+    return false;
+  }
+
+  // Save current pose rotations so they are NEVER lost during anatomy updates
+  const savedRotations = {};
+  for (const def of SKELETON_BONES) {
+    const bone = rigData.boneMap[def.id];
+    if (!bone) continue;
+    savedRotations[def.id] = bone.rotation.clone();
+    bone.rotation.set(0, 0, 0);
+  }
+
+  const bindPositions = extractBoneBindPositions(nodes, parts);
+  for (const def of SKELETON_BONES) {
+    const bone = rigData.boneMap[def.id];
+    if (!bone) continue;
+    const worldPos = bindPositions[def.id];
+    if (!def.parent) {
+      bone.position.copy(worldPos);
+    } else {
+      const parentWorldPos = bindPositions[def.parent];
+      bone.position.copy(worldPos).sub(parentWorldPos);
+    }
+    bone.userData.bindPosition = bone.position.clone();
+  }
+
+  // Recompute exact inverse bind matrices in neutral bind pose
+  characterRoot.updateMatrixWorld(true);
+  rigData.skeleton.calculateInverses();
+
+  // Restore saved pose rotations immediately
+  for (const def of SKELETON_BONES) {
+    const bone = rigData.boneMap[def.id];
+    if (bone && savedRotations[def.id]) {
+      bone.rotation.copy(savedRotations[def.id]);
+    }
+  }
+  rigData.rootBone.updateMatrixWorld(true);
+
+  rigData.bindPositions = bindPositions;
+  rigData.boneSegments = buildBoneSegments(bindPositions);
+  return true;
 }

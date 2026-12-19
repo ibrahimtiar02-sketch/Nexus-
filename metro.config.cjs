@@ -9,5 +9,11 @@ if (!config.resolver.sourceExts.includes('cjs')) {
 if (!config.resolver.sourceExts.includes('mjs')) {
   config.resolver.sourceExts.push('mjs');
 }
+// Ensure 3D glTF/GLB assets bundle cleanly in Expo Android/iOS releases
+for (const ext of ['glb', 'gltf']) {
+  if (!config.resolver.assetExts.includes(ext)) {
+    config.resolver.assetExts.push(ext);
+  }
+}
 
 module.exports = config;

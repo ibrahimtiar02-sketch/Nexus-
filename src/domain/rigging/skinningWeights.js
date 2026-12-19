@@ -1,4 +1,4 @@
-// Phase 5 — Pure Smooth Skinning Weight System
+// Phase 5 / 5.8 — Pure Smooth Skinning Weight System
 // Computes normalized distance-based bone weights with max 4 influences per vertex.
 // Pure math module (no Three.js import) so it is fully unit-testable in Node.js.
 
@@ -104,7 +104,8 @@ export function computeGeometrySkinAttributes(positions, boneSegments, falloffSi
 /**
  * Maps a mesh's anatomical identity (name, partName, rigidBoneId, parentGroupName)
  * to the exact set of candidate bone IDs allowed to deform it.
- * Prevents hands from grabbing thigh weights or glasses/hair from stretching to chest.
+ * Prevents hands from grabbing thigh weights, glasses/hair from stretching to chest,
+ * and torso clothing from grabbing arms/legs/head weights.
  */
 export function resolveAllowedBoneIds({ name = '', partName = '', rigidBoneId = null, parentGroupName = '' } = {}) {
   if (rigidBoneId) return [rigidBoneId];
@@ -112,38 +113,49 @@ export function resolveAllowedBoneIds({ name = '', partName = '', rigidBoneId = 
   const n = String(name).toLowerCase();
   const pg = String(parentGroupName).toLowerCase();
 
-  // Rigid head & facial features + head accessories
-  if (pg.includes('appearance:hair') || pg.includes('appearance:facial-hair')) {
-    return ['Head'];
-  }
-  if (
-    n.includes('head') || n.includes('eye') || n.includes('nose') ||
-    n.includes('mouth') || n.includes('ear') || n.includes('jaw') ||
-    n.includes('chin') || n.includes('cheek')
-  ) {
-    return ['Head'];
-  }
-  if (n === 'neck') return ['UpperChest', 'Neck', 'Head'];
-
-  // Arms (strictly left vs right so hands never grab hips/thighs!)
-  if (partName === 'arms' || n.includes('arm') || n.includes('elbow') || n.includes('wrist') || n.includes('hand') || n.includes('shoulder')) {
+  // Arms FIRST (strictly left vs right so 'forearm' never matches 'ear' and hands never grab hips!)
+  if (partName === 'arms' || /\b(arm|upperarm|forearm|elbow|wrist|hand|shoulder)\b/.test(n) || n.includes('forearm') || n.includes('upperarm') || n.includes('elbow') || n.includes('wrist') || n.includes('hand') || n.includes('shoulder')) {
     const isLeft = n.includes('left');
     const isRight = n.includes('right');
     if (isLeft) return ['LeftShoulder', 'LeftUpperArm', 'LeftForearm', 'LeftHand'];
     if (isRight) return ['RightShoulder', 'RightUpperArm', 'RightForearm', 'RightHand'];
   }
 
+  // Rigid head & facial features + head accessories (word-boundary regex for 'ear'!)
+  if (pg.includes('appearance:hair') || pg.includes('appearance:facial-hair')) {
+    return ['Head'];
+  }
+  if (
+    /(?:^|[^a-z])(head|eye|eyes|nose|mouth|ear|ears|jaw|chin|cheek|cheeks|brow|brows|eyebrow|eyebrows|hair|beard|mustache|hood)(?:$|[^a-z])/.test(n) ||
+    n.includes('head') || n.includes('nose') || n.includes('mouth') ||
+    n.includes('jaw') || n.includes('chin') || n.includes('cheek') ||
+    n.includes('eyebrow')
+  ) {
+    return ['Head'];
+  }
+  if (n === 'neck' || n.includes('collar') || n.includes('necklace')) return ['UpperChest', 'Neck', 'Head'];
+
   // Legs & feet (strictly left vs right)
-  if (partName === 'legs' || n.includes('thigh') || n.includes('knee') || n.includes('shin') || n.includes('calf') || n.includes('ankle') || n.includes('foot')) {
+  if (partName === 'legs' || pg.includes('appearance:footwear') || n.includes('thigh') || n.includes('knee') || n.includes('shin') || n.includes('calf') || n.includes('ankle') || n.includes('foot')) {
     const isLeft = n.includes('left');
     const isRight = n.includes('right');
     if (isLeft) return ['Pelvis', 'LeftThigh', 'LeftCalf', 'LeftFoot', 'LeftToe'];
     if (isRight) return ['Pelvis', 'RightThigh', 'RightCalf', 'RightFoot', 'RightToe'];
   }
 
-  // Torso core
-  if (partName === 'torso' || n === 'chest' || n === 'waist' || n === 'pelvis') {
+  // Lower-body garments (skirts & robes follow pelvis + thighs without arm/head bleed)
+  if (n.includes('skirt') || n.includes('robe')) {
+    return ['Pelvis', 'Spine', 'LeftThigh', 'RightThigh'];
+  }
+
+  // Torso core & torso garments (belt, torso-shell, trim stripe)
+  if (partName === 'torso' || n === 'chest' || n === 'waist' || n === 'pelvis' || n.includes('torso') || n.includes('belt') || n.includes('stripe')) {
     return ['Pelvis', 'Spine', 'Chest', 'UpperChest', 'Neck'];
+  }
+
+  // Safe fallback for any remaining untagged clothing mesh so it stays on torso core
+  if (pg.includes('appearance:clothing')) {
+    return ['Pelvis', 'Spine', 'Chest', 'UpperChest'];
   }
 
   return null;
