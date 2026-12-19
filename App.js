@@ -21,6 +21,8 @@ import ViewportErrorBoundary from './src/components/ViewportErrorBoundary';
 import EditorToolbar from './src/features/character-editor/EditorToolbar';
 import PartInspector from './src/features/character-editor/PartInspector';
 import CharacterCreationScreen from './src/features/character-editor/CharacterCreationScreen';
+import AppearanceEditor from './src/features/appearance/AppearanceEditor';
+import RigEditor from './src/features/rigging/RigEditor';
 import {
   BODY_PART_IDS,
   CHARACTER_SCHEMA_VERSION,
@@ -34,7 +36,11 @@ import {
   updateCharacterMorph,
   resetCharacterMorphParam,
   resetCharacterMorphGroup,
-  resetCharacterMorphs
+  resetCharacterMorphs,
+  updateCharacterAppearance,
+  resetCharacterAppearance,
+  updateCharacterRig,
+  resetCharacterRig
 } from './src/domain/character';
 import {
   PART_TO_MORPH_GROUP,
@@ -105,6 +111,7 @@ export default function App() {
   const [projectName, setProjectName] = useState('My Game Project');
   const [selectedPart, setSelectedPart] = useState('torso');
   const [activeMorphGroup, setActiveMorphGroup] = useState('body');
+  const [studioMode, setStudioMode] = useState('anatomy');
   const [interactionMode, setInteractionMode] = useState('orbit');
   const [activePreset, setActivePreset] = useState('default');
   const viewportRef = useRef(null);
@@ -198,6 +205,34 @@ export default function App() {
     ));
   };
 
+  const handleUpdateAppearance = (updater) => {
+    setCharacters((current) => current.map((item) =>
+      item.id === activeId ? updateCharacterAppearance(item, updater) : item
+    ));
+  };
+
+  const handleResetAppearance = () => {
+    setCharacters((current) => current.map((item) =>
+      item.id === activeId ? resetCharacterAppearance(item) : item
+    ));
+  };
+
+  const handleUpdateRig = (updater) => {
+    setCharacters((current) => current.map((item) =>
+      item.id === activeId ? updateCharacterRig(item, updater) : item
+    ));
+  };
+
+  const handleResetRig = () => {
+    setCharacters((current) => current.map((item) =>
+      item.id === activeId ? resetCharacterRig(item) : item
+    ));
+  };
+
+  const handleSelectBone = (boneId) => {
+    handleUpdateRig((r) => ({ ...r, selectedBone: boneId }));
+  };
+
   const handleSelectPreset = (preset) => {
     setActivePreset(preset);
     viewportRef.current?.setPreset(preset);
@@ -213,7 +248,7 @@ export default function App() {
       const manifest = {
         schemaVersion: CHARACTER_SCHEMA_VERSION,
         application: 'NEXUS CHARACTER ENGINE',
-        phase: 'phase-3',
+        phase: 'phase-5',
         projectName,
         exportedAt: new Date().toISOString(),
         characters,
@@ -247,9 +282,13 @@ export default function App() {
             templateId={activeCharacter?.templateId || 'adult-male-v1'}
             adjustments={activeCharacter?.adjustments || {}}
             morphs={activeCharacter?.morphs || {}}
+            appearance={activeCharacter?.appearance || {}}
+            rig={activeCharacter?.rig || null}
+            isRigActive={studioMode === 'rig'}
             selectedPart={selectedPart}
             interactionMode={interactionMode}
             onSelectPart={handleSelectBodyPart}
+            onSelectBone={handleSelectBone}
             onCameraPresetChange={setActivePreset}
             strings={strings.viewport}
             isRtl={rtl}
@@ -269,17 +308,65 @@ export default function App() {
         />
       </View>
 
-      <PartInspector
-        character={activeCharacter}
-        activeGroup={activeMorphGroup}
-        onChangeGroup={handleChangeMorphGroup}
-        onChangeMorph={handleChangeMorph}
-        onResetParam={handleResetMorphParam}
-        onResetGroup={handleResetMorphGroup}
-        onResetAll={handleResetAll}
-        strings={strings}
-        isRtl={rtl}
-      />
+      <View style={[styles.modeSwitch, { flexDirection: rowDir }]}>
+        <Pressable
+          onPress={() => setStudioMode('anatomy')}
+          style={[styles.modeButton, studioMode === 'anatomy' && styles.modeButtonActive]}
+        >
+          <Text style={[styles.modeButtonText, studioMode === 'anatomy' && styles.modeButtonTextActive]}>
+            {strings.appearance.modeAnatomy}
+          </Text>
+        </Pressable>
+        <Pressable
+          onPress={() => setStudioMode('appearance')}
+          style={[styles.modeButton, studioMode === 'appearance' && styles.modeButtonActive]}
+        >
+          <Text style={[styles.modeButtonText, studioMode === 'appearance' && styles.modeButtonTextActive]}>
+            {strings.appearance.modeAppearance}
+          </Text>
+        </Pressable>
+        <Pressable
+          onPress={() => setStudioMode('rig')}
+          style={[styles.modeButton, studioMode === 'rig' && styles.modeButtonActive]}
+        >
+          <Text style={[styles.modeButtonText, studioMode === 'rig' && styles.modeButtonTextActive]}>
+            {strings.rig.modeRig}
+          </Text>
+        </Pressable>
+      </View>
+
+      {studioMode === 'anatomy' ? (
+        <PartInspector
+          character={activeCharacter}
+          activeGroup={activeMorphGroup}
+          onChangeGroup={handleChangeMorphGroup}
+          onChangeMorph={handleChangeMorph}
+          onResetParam={handleResetMorphParam}
+          onResetGroup={handleResetMorphGroup}
+          onResetAll={handleResetAll}
+          strings={strings}
+          isRtl={rtl}
+        />
+      ) : studioMode === 'appearance' ? (
+        <AppearanceEditor
+          appearance={activeCharacter?.appearance}
+          characterType={activeCharacter?.characterType || 'male'}
+          onUpdateAppearance={handleUpdateAppearance}
+          onResetAppearance={handleResetAppearance}
+          strings={strings}
+          language={language}
+          isRtl={rtl}
+        />
+      ) : (
+        <RigEditor
+          rig={activeCharacter?.rig}
+          onUpdateRig={handleUpdateRig}
+          onResetRig={handleResetRig}
+          strings={strings}
+          language={language}
+          isRtl={rtl}
+        />
+      )}
 
       <View style={styles.panel}>
         <Text style={[styles.label, { textAlign }]}>{strings.studio.activeCharacter}</Text>
@@ -481,6 +568,35 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
+  modeSwitch: {
+    backgroundColor: COLORS.panel,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: COLORS.line,
+    padding: 4,
+    gap: 6
+  },
+  modeButton: {
+    flex: 1,
+    borderRadius: 9,
+    paddingVertical: 9,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  modeButtonActive: {
+    backgroundColor: '#1E1B3A',
+    borderWidth: 1,
+    borderColor: BRAND_COLORS.electricCyan
+  },
+  modeButtonText: {
+    color: COLORS.muted,
+    fontSize: 13,
+    fontWeight: '700'
+  },
+  modeButtonTextActive: {
+    color: BRAND_COLORS.electricCyan,
+    fontWeight: '800'
+  },
   safe: { flex: 1, backgroundColor: COLORS.bg },
   header: {
     paddingHorizontal: 16,

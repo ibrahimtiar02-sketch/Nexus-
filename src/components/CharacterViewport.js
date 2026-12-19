@@ -17,6 +17,12 @@ import {
   highlightBodyPart,
   disposeObjectTree
 } from '../engine/createHumanoid';
+import { applyAppearanceToHumanoid } from '../engine/appearanceRenderer';
+import {
+  buildCharacterRig,
+  applyRigPose,
+  disposeCharacterRig
+} from '../engine/riggingEngine';
 import {
   createCameraState,
   orbitCamera,
@@ -44,10 +50,14 @@ const CharacterViewport = forwardRef(function CharacterViewport(
   {
     adjustments = {},
     morphs = {},
+    appearance = {},
+    rig = null,
+    isRigActive = false,
     templateId = 'adult-male-v1',
     selectedPart = 'torso',
     interactionMode = 'orbit',
     onSelectPart,
+    onSelectBone,
     onCameraPresetChange,
     strings,
     isRtl = false,
@@ -73,6 +83,14 @@ const CharacterViewport = forwardRef(function CharacterViewport(
   templateIdRef.current = templateId;
   const morphsRef = useRef(morphs);
   morphsRef.current = morphs;
+  const appearanceRef = useRef(appearance);
+  appearanceRef.current = appearance;
+  const rigRef = useRef(rig);
+  rigRef.current = rig;
+  const isRigActiveRef = useRef(isRigActive);
+  isRigActiveRef.current = isRigActive;
+  const onSelectBoneRef = useRef(onSelectBone);
+  onSelectBoneRef.current = onSelectBone;
   const selectedPartRef = useRef(selectedPart);
   selectedPartRef.current = selectedPart;
   const modeRef = useRef(interactionMode);
@@ -116,9 +134,21 @@ const CharacterViewport = forwardRef(function CharacterViewport(
       );
       const raycaster = new THREE.Raycaster();
       raycaster.setFromCamera(ndc, camera);
+      // Allow selecting skeleton joint spheres when skeleton overlay is visible
+      if (rigRef.current?.showSkeleton && character.userData?.rigData?.jointMeshes) {
+        const boneTargets = Object.values(character.userData.rigData.jointMeshes).filter((m) => m.visible);
+        const boneHits = raycaster.intersectObjects(boneTargets, false);
+        if (boneHits.length > 0) {
+          const boneId = boneHits[0].object?.userData?.boneId;
+          if (boneId && typeof onSelectBoneRef.current === 'function') {
+            onSelectBoneRef.current(boneId);
+            return;
+          }
+        }
+      }
       const targets = [];
       character.traverse((object) => {
-        if (object.isMesh && object.userData?.selectable) {
+        if (object.isMesh && object.visible && object.userData?.selectable) {
           targets.push(object);
         }
       });
@@ -275,6 +305,11 @@ const CharacterViewport = forwardRef(function CharacterViewport(
       character = createHumanoid(adjustmentsRef.current, { templateId: templateIdRef.current }, morphsRef.current);
       scene.add(character);
       characterRef.current = character;
+      applyAppearanceToHumanoid(character, appearanceRef.current);
+      if (isRigActiveRef.current || rigRef.current?.showSkeleton) {
+        buildCharacterRig(character);
+        applyRigPose(character, rigRef.current);
+      }
       highlightBodyPart(character, selectedPartRef.current);
 
       const handleContextLost = (event) => {
@@ -330,7 +365,10 @@ const CharacterViewport = forwardRef(function CharacterViewport(
           canvas.removeEventListener('webglcontextlost', handleContextLost, false);
           canvas.removeEventListener('webglcontextrestored', handleContextRestored, false);
         }
-        if (character) disposeObjectTree(character);
+        if (character) {
+          disposeCharacterRig(character);
+          disposeObjectTree(character);
+        }
         if (environmentRoot) disposeObjectTree(environmentRoot);
         if (scene) {
           while (scene.children.length > 0) {
@@ -370,18 +408,55 @@ const CharacterViewport = forwardRef(function CharacterViewport(
     if (!scene || !currentChar) return;
     if (currentChar.userData?.templateId === templateId) return;
 
+    disposeCharacterRig(currentChar);
     scene.remove(currentChar);
     disposeObjectTree(currentChar);
     const nextChar = createHumanoid(adjustmentsRef.current, { templateId }, morphsRef.current);
     scene.add(nextChar);
     characterRef.current = nextChar;
+    applyAppearanceToHumanoid(nextChar, appearanceRef.current);
+    if (isRigActiveRef.current || rigRef.current?.showSkeleton) {
+      buildCharacterRig(nextChar);
+      applyRigPose(nextChar, rigRef.current);
+    }
     highlightBodyPart(nextChar, selectedPartRef.current);
   }, [templateId]);
 
   useEffect(() => {
-    if (!characterRef.current) return;
-    applyCharacterMorphs(characterRef.current, morphs);
+    const ch = characterRef.current;
+    if (!ch) return;
+    disposeCharacterRig(ch);
+    applyCharacterMorphs(ch, morphs);
+    applyAppearanceToHumanoid(ch, appearanceRef.current);
+    if (isRigActiveRef.current || rigRef.current?.showSkeleton) {
+      buildCharacterRig(ch);
+      applyRigPose(ch, rigRef.current);
+    }
   }, [morphs]);
+
+  useEffect(() => {
+    const ch = characterRef.current;
+    if (!ch) return;
+    disposeCharacterRig(ch);
+    applyAppearanceToHumanoid(ch, appearance);
+    if (isRigActiveRef.current || rigRef.current?.showSkeleton) {
+      buildCharacterRig(ch);
+      applyRigPose(ch, rigRef.current);
+    }
+  }, [appearance]);
+
+  useEffect(() => {
+    const ch = characterRef.current;
+    if (!ch) return;
+    if (isRigActive || rig?.showSkeleton) {
+      if (!ch.userData?.rigData) {
+        buildCharacterRig(ch);
+      }
+      applyRigPose(ch, rig);
+    } else if (ch.userData?.rigData) {
+      disposeCharacterRig(ch);
+    }
+  }, [rig, isRigActive]);
 
   useEffect(() => {
     if (!characterRef.current) return;

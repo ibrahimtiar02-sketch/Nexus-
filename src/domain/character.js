@@ -13,6 +13,17 @@ import {
   resetAllMorphs,
   hasCustomMorphs
 } from './morphParameters.js';
+import {
+  createDefaultAppearance,
+  normalizeAppearance,
+  cloneAppearance,
+  hasCustomAppearance
+} from './appearance.js';
+import {
+  createDefaultRigState,
+  normalizeRigState,
+  resetAllBoneRotations
+} from './rigging/jointConstraints.js';
 
 export const CHARACTER_SCHEMA_VERSION = '3.1.0';
 export const PHASE3_0_SCHEMA_VERSION = '3.0.0';
@@ -70,6 +81,9 @@ export function createCharacter(name = 'New Character', options = {}) {
     updatedAt: options.updatedAt || now,
     adjustments: options.adjustments ? cloneAdjustments(options.adjustments) : {},
     morphs: options.morphs ? cloneMorphs(options.morphs, characterType) : createDefaultMorphs(),
+    appearance: options.appearance
+      ? cloneAppearance(options.appearance, characterType)
+      : createDefaultAppearance(characterType),
     model: {
       primitive: 'humanoid-template',
       templateId,
@@ -78,10 +92,7 @@ export function createCharacter(name = 'New Character', options = {}) {
       units: 'meters',
       scale: [1, 1, 1]
     },
-    rig: options.rig ? { ...options.rig } : {
-      status: 'not-rigged',
-      skeleton: null
-    },
+    rig: options.rig ? normalizeRigState(options.rig) : createDefaultRigState(),
     animations: Array.isArray(options.animations) ? [...options.animations] : [],
     materials: Array.isArray(options.materials) ? [...options.materials] : [],
     metadata: options.metadata ? { ...options.metadata } : {}
@@ -135,6 +146,7 @@ export function normalizeCharacter(record) {
     updatedAt: record.updatedAt || record.createdAt || now,
     adjustments: cloneAdjustments(record.adjustments || {}),
     morphs: normalizeMorphs(record.morphs || {}, characterType),
+    appearance: normalizeAppearance(record.appearance, characterType),
     model: {
       ...(record.model || {}),
       primitive: record.model?.primitive === 'humanoid-prototype'
@@ -146,7 +158,7 @@ export function normalizeCharacter(record) {
       units: record.model?.units || 'meters',
       scale: Array.isArray(record.model?.scale) ? [...record.model.scale] : [1, 1, 1]
     },
-    rig: record.rig ? { ...record.rig } : { status: 'not-rigged', skeleton: null },
+    rig: normalizeRigState(record.rig),
     animations: Array.isArray(record.animations) ? [...record.animations] : [],
     materials: Array.isArray(record.materials) ? [...record.materials] : [],
     metadata: {
@@ -194,7 +206,11 @@ export function hasCustomAdjustments(character) {
 }
 
 export function hasAnyCustomEdits(character) {
-  return hasCustomAdjustments(character) || hasCustomMorphs(character?.morphs, null, character?.characterType);
+  return (
+    hasCustomAdjustments(character) ||
+    hasCustomMorphs(character?.morphs, null, character?.characterType) ||
+    hasCustomAppearance(character?.appearance, character?.characterType)
+  );
 }
 
 export function updateCharacterAdjustment(character, part, dimension, delta) {
@@ -276,5 +292,48 @@ export function resetCharacterMorphs(character) {
     ...character,
     updatedAt: new Date().toISOString(),
     morphs: resetAllMorphs()
+  };
+}
+
+export function updateCharacterAppearance(character, updater) {
+  if (!character || typeof updater !== 'function') return character;
+  const baseAppearance = normalizeAppearance(character.appearance, character.characterType);
+  const nextAppearance = normalizeAppearance(
+    updater(baseAppearance, character.characterType),
+    character.characterType
+  );
+  return {
+    ...character,
+    updatedAt: new Date().toISOString(),
+    appearance: nextAppearance
+  };
+}
+
+export function resetCharacterAppearance(character) {
+  if (!character) return character;
+  return {
+    ...character,
+    updatedAt: new Date().toISOString(),
+    appearance: createDefaultAppearance(character.characterType)
+  };
+}
+
+export function updateCharacterRig(character, updater) {
+  if (!character || typeof updater !== 'function') return character;
+  const baseRig = normalizeRigState(character.rig);
+  const nextRig = normalizeRigState(updater(baseRig));
+  return {
+    ...character,
+    updatedAt: new Date().toISOString(),
+    rig: nextRig
+  };
+}
+
+export function resetCharacterRig(character) {
+  if (!character) return character;
+  return {
+    ...character,
+    updatedAt: new Date().toISOString(),
+    rig: resetAllBoneRotations(character.rig)
   };
 }
