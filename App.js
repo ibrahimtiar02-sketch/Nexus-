@@ -94,7 +94,7 @@ function ActionButton({ title, onPress, secondary = false, disabled = false, ico
 
 export default function App() {
   const { height: windowHeight } = useWindowDimensions();
-  const viewportHeight = Math.max(320, Math.min(440, Math.round(windowHeight * 0.46)));
+  const viewportHeight = Math.max(210, Math.min(310, Math.round(windowHeight * 0.34)));
 
   const [language, setLanguage] = useState('ar');
   const strings = useMemo(() => getStrings(language), [language]);
@@ -112,6 +112,9 @@ export default function App() {
   const [selectedPart, setSelectedPart] = useState('torso');
   const [activeMorphGroup, setActiveMorphGroup] = useState('body');
   const [studioMode, setStudioMode] = useState('anatomy');
+  const [studioCategory, setStudioCategory] = useState('body');
+  const [appearanceSubTab, setAppearanceSubTab] = useState('skin');
+  const [isSliderDragging, setIsSliderDragging] = useState(false);
   const [interactionMode, setInteractionMode] = useState('orbit');
   const [activePreset, setActivePreset] = useState('default');
   const viewportRef = useRef(null);
@@ -269,136 +272,194 @@ export default function App() {
     }
   };
 
+  const STUDIO_CATEGORIES = useMemo(() => ([
+    { id: 'body', icon: 'bodyEditor', label: strings.editing.groups.body },
+    { id: 'face', icon: 'faceEditor', label: strings.editing.groups.face },
+    { id: 'arms', icon: 'armsEditor', label: strings.editing.groups.arms },
+    { id: 'legs', icon: 'legsEditor', label: strings.editing.groups.legs },
+    { id: 'appearance', icon: 'faceEditor', label: strings.appearance.tabs.skin },
+    { id: 'clothing', icon: 'bodyEditor', label: strings.appearance.tabs.clothing },
+    { id: 'hair', icon: 'characterCreation', label: strings.appearance.tabs.hair },
+    { id: 'materials', icon: 'view3d', label: strings.appearance.tabs.materials },
+    { id: 'rig', icon: 'settings', label: strings.rig.modeRig }
+  ]), [strings]);
+
+  const handleSelectStudioCategory = (catId) => {
+    setStudioCategory(catId);
+    if (['body', 'face', 'arms', 'legs'].includes(catId)) {
+      setStudioMode('anatomy');
+      handleChangeMorphGroup(catId);
+    } else if (catId === 'appearance') {
+      setStudioMode('appearance');
+      setAppearanceSubTab('skin');
+    } else if (catId === 'clothing') {
+      setStudioMode('appearance');
+      setAppearanceSubTab('clothing');
+    } else if (catId === 'hair') {
+      setStudioMode('appearance');
+      setAppearanceSubTab('hair');
+    } else if (catId === 'materials') {
+      setStudioMode('appearance');
+      setAppearanceSubTab('materials');
+    } else if (catId === 'rig') {
+      setStudioMode('rig');
+    }
+  };
+
   const renderStudio = () => (
-    <ScrollView contentContainerStyle={styles.content}>
-      <View style={styles.viewportCard}>
-        <ViewportErrorBoundary
-          strings={strings.viewport}
-          onRetry={() => viewportRef.current?.retryContext()}
-        >
-          <CharacterViewport
-            ref={viewportRef}
-            key={activeCharacter?.id}
-            templateId={activeCharacter?.templateId || 'adult-male-v1'}
-            adjustments={activeCharacter?.adjustments || {}}
-            morphs={activeCharacter?.morphs || {}}
-            appearance={activeCharacter?.appearance || {}}
-            rig={activeCharacter?.rig || null}
-            isRigActive={studioMode === 'rig'}
-            selectedPart={selectedPart}
-            interactionMode={interactionMode}
-            onSelectPart={handleSelectBodyPart}
-            onSelectBone={handleSelectBone}
-            onCameraPresetChange={setActivePreset}
+    <View style={styles.studioSplit}>
+      {/* PINNED 3D VIEWPORT — stays visible at all times while scrolling adjustments */}
+      <View style={styles.pinnedViewportWrap}>
+        <View style={styles.viewportCard}>
+          <ViewportErrorBoundary
             strings={strings.viewport}
+            onRetry={() => viewportRef.current?.retryContext()}
+          >
+            <CharacterViewport
+              ref={viewportRef}
+              key={activeCharacter?.id}
+              templateId={activeCharacter?.templateId || 'adult-male-v1'}
+              adjustments={activeCharacter?.adjustments || {}}
+              morphs={activeCharacter?.morphs || {}}
+              appearance={activeCharacter?.appearance || {}}
+              rig={activeCharacter?.rig || null}
+              isRigActive={studioMode === 'rig'}
+              selectedPart={selectedPart}
+              interactionMode={interactionMode}
+              onSelectPart={handleSelectBodyPart}
+              onSelectBone={handleSelectBone}
+              onCameraPresetChange={setActivePreset}
+              strings={strings.viewport}
+              isRtl={rtl}
+              height={viewportHeight}
+            />
+          </ViewportErrorBoundary>
+          <EditorToolbar
+            interactionMode={interactionMode}
+            activePreset={activePreset}
+            onChangeMode={setInteractionMode}
+            onSelectPreset={handleSelectPreset}
+            onZoomIn={() => viewportRef.current?.zoom(-0.6)}
+            onZoomOut={() => viewportRef.current?.zoom(0.6)}
+            onResetCamera={handleResetCamera}
+            strings={strings}
             isRtl={rtl}
-            height={viewportHeight}
           />
-        </ViewportErrorBoundary>
-        <EditorToolbar
-          interactionMode={interactionMode}
-          activePreset={activePreset}
-          onChangeMode={setInteractionMode}
-          onSelectPreset={handleSelectPreset}
-          onZoomIn={() => viewportRef.current?.zoom(-0.6)}
-          onZoomOut={() => viewportRef.current?.zoom(0.6)}
-          onResetCamera={handleResetCamera}
-          strings={strings}
-          isRtl={rtl}
-        />
-      </View>
-
-      <View style={[styles.modeSwitch, { flexDirection: rowDir }]}>
-        <Pressable
-          onPress={() => setStudioMode('anatomy')}
-          style={[styles.modeButton, studioMode === 'anatomy' && styles.modeButtonActive]}
-        >
-          <Text style={[styles.modeButtonText, studioMode === 'anatomy' && styles.modeButtonTextActive]}>
-            {strings.appearance.modeAnatomy}
-          </Text>
-        </Pressable>
-        <Pressable
-          onPress={() => setStudioMode('appearance')}
-          style={[styles.modeButton, studioMode === 'appearance' && styles.modeButtonActive]}
-        >
-          <Text style={[styles.modeButtonText, studioMode === 'appearance' && styles.modeButtonTextActive]}>
-            {strings.appearance.modeAppearance}
-          </Text>
-        </Pressable>
-        <Pressable
-          onPress={() => setStudioMode('rig')}
-          style={[styles.modeButton, studioMode === 'rig' && styles.modeButtonActive]}
-        >
-          <Text style={[styles.modeButtonText, studioMode === 'rig' && styles.modeButtonTextActive]}>
-            {strings.rig.modeRig}
-          </Text>
-        </Pressable>
-      </View>
-
-      {studioMode === 'anatomy' ? (
-        <PartInspector
-          character={activeCharacter}
-          activeGroup={activeMorphGroup}
-          onChangeGroup={handleChangeMorphGroup}
-          onChangeMorph={handleChangeMorph}
-          onResetParam={handleResetMorphParam}
-          onResetGroup={handleResetMorphGroup}
-          onResetAll={handleResetAll}
-          strings={strings}
-          isRtl={rtl}
-        />
-      ) : studioMode === 'appearance' ? (
-        <AppearanceEditor
-          appearance={activeCharacter?.appearance}
-          characterType={activeCharacter?.characterType || 'male'}
-          onUpdateAppearance={handleUpdateAppearance}
-          onResetAppearance={handleResetAppearance}
-          strings={strings}
-          language={language}
-          isRtl={rtl}
-        />
-      ) : (
-        <RigEditor
-          rig={activeCharacter?.rig}
-          onUpdateRig={handleUpdateRig}
-          onResetRig={handleResetRig}
-          strings={strings}
-          language={language}
-          isRtl={rtl}
-        />
-      )}
-
-      <View style={styles.panel}>
-        <Text style={[styles.label, { textAlign }]}>{strings.studio.activeCharacter}</Text>
-        <TextInput
-          value={activeCharacter?.name || ''}
-          onChangeText={renameActive}
-          placeholder={strings.studio.namePlaceholder}
-          placeholderTextColor={COLORS.muted}
-          style={[styles.textInput, { textAlign }]}
-        />
-        <View style={[styles.row, { flexDirection: rowDir }]}>
-          <View style={styles.statBox}>
-            <Text style={styles.statValue}>{characters.length}</Text>
-            <Text style={styles.mutedSmall}>{strings.studio.statsCharacters}</Text>
-          </View>
-          <View style={styles.statBox}>
-            <Text style={styles.statValue}>{BODY_PART_IDS.length}</Text>
-            <Text style={styles.mutedSmall}>{strings.studio.statsParts}</Text>
-          </View>
-          <View style={styles.statBox}>
-            <Text style={[styles.statValue, { color: COLORS.green, fontSize: 13 }]}>
-              {strings.studio.ready}
-            </Text>
-            <Text style={styles.mutedSmall}>{strings.studio.statsStatus}</Text>
-          </View>
         </View>
-        <Text style={[styles.mutedSmall, { textAlign }]}>
-          {strings.characterTypes[activeCharacter?.characterType] || activeCharacter?.characterType} · {activeCharacter?.templateId} (v{activeCharacter?.templateVersion})
-        </Text>
-        <ActionButton title={strings.studio.addCharacter} onPress={openCreator} iconName="characterCreation" rowDir={rowDir} />
+
+        {/* 9 Organized Studio Categories */}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={[styles.categoryBar, { flexDirection: rowDir }]}
+        >
+          {STUDIO_CATEGORIES.map((cat) => {
+            const active = studioCategory === cat.id;
+            return (
+              <Pressable
+                key={cat.id}
+                onPress={() => handleSelectStudioCategory(cat.id)}
+                style={[styles.categoryChip, active && styles.categoryChipActive]}
+              >
+                <View style={{ flexDirection: rowDir, alignItems: 'center', gap: 5 }}>
+                  <NexusIcon name={cat.icon} size={13} />
+                  <Text style={[styles.categoryChipText, active && styles.categoryChipTextActive]}>
+                    {cat.label}
+                  </Text>
+                </View>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
       </View>
-    </ScrollView>
+
+      {/* INDEPENDENT SCROLLABLE CONTROLS PANE */}
+      <ScrollView
+        style={styles.controlsScroll}
+        contentContainerStyle={styles.controlsContent}
+        scrollEnabled={!isSliderDragging}
+        nestedScrollEnabled
+        keyboardShouldPersistTaps="handled"
+      >
+        {studioMode === 'anatomy' ? (
+          <PartInspector
+            character={activeCharacter}
+            activeGroup={activeMorphGroup}
+            onChangeGroup={(grp) => {
+              setStudioCategory(grp);
+              handleChangeMorphGroup(grp);
+            }}
+            onChangeMorph={handleChangeMorph}
+            onResetParam={handleResetMorphParam}
+            onResetGroup={handleResetMorphGroup}
+            onResetAll={handleResetAll}
+            onDragStateChange={setIsSliderDragging}
+            strings={strings}
+            isRtl={rtl}
+          />
+        ) : studioMode === 'appearance' ? (
+          <AppearanceEditor
+            appearance={activeCharacter?.appearance}
+            characterType={activeCharacter?.characterType || 'male'}
+            controlledSubTab={appearanceSubTab}
+            onChangeSubTab={(sub) => {
+              setAppearanceSubTab(sub);
+              if (sub === 'skin') setStudioCategory('appearance');
+              else if (sub === 'clothing' || sub === 'footwear' || sub === 'accessories') setStudioCategory('clothing');
+              else if (sub === 'hair' || sub === 'facialHair') setStudioCategory('hair');
+              else if (sub === 'materials') setStudioCategory('materials');
+            }}
+            onUpdateAppearance={handleUpdateAppearance}
+            onResetAppearance={handleResetAppearance}
+            onDragStateChange={setIsSliderDragging}
+            strings={strings}
+            language={language}
+            isRtl={rtl}
+          />
+        ) : (
+          <RigEditor
+            rig={activeCharacter?.rig}
+            onUpdateRig={handleUpdateRig}
+            onResetRig={handleResetRig}
+            onDragStateChange={setIsSliderDragging}
+            strings={strings}
+            language={language}
+            isRtl={rtl}
+          />
+        )}
+
+        <View style={styles.panel}>
+          <Text style={[styles.label, { textAlign }]}>{strings.studio.activeCharacter}</Text>
+          <TextInput
+            value={activeCharacter?.name || ''}
+            onChangeText={renameActive}
+            placeholder={strings.studio.namePlaceholder}
+            placeholderTextColor={COLORS.muted}
+            style={[styles.textInput, { textAlign }]}
+          />
+          <View style={[styles.row, { flexDirection: rowDir }]}>
+            <View style={styles.statBox}>
+              <Text style={styles.statValue}>{characters.length}</Text>
+              <Text style={styles.mutedSmall}>{strings.studio.statsCharacters}</Text>
+            </View>
+            <View style={styles.statBox}>
+              <Text style={styles.statValue}>{BODY_PART_IDS.length}</Text>
+              <Text style={styles.mutedSmall}>{strings.studio.statsParts}</Text>
+            </View>
+            <View style={styles.statBox}>
+              <Text style={[styles.statValue, { color: COLORS.green, fontSize: 13 }]}>
+                {strings.studio.ready}
+              </Text>
+              <Text style={styles.mutedSmall}>{strings.studio.statsStatus}</Text>
+            </View>
+          </View>
+          <Text style={[styles.mutedSmall, { textAlign }]}>
+            {strings.characterTypes[activeCharacter?.characterType] || activeCharacter?.characterType} · {activeCharacter?.templateId} (v{activeCharacter?.templateVersion})
+          </Text>
+          <ActionButton title={strings.studio.addCharacter} onPress={openCreator} iconName="characterCreation" rowDir={rowDir} />
+        </View>
+      </ScrollView>
+    </View>
   );
 
   const renderCharacters = () => (
@@ -592,6 +653,50 @@ const styles = StyleSheet.create({
     color: COLORS.muted,
     fontSize: 13,
     fontWeight: '700'
+  },
+  studioSplit: {
+    flex: 1
+  },
+  pinnedViewportWrap: {
+    paddingHorizontal: 12,
+    paddingTop: 10,
+    paddingBottom: 6,
+    gap: 8,
+    backgroundColor: COLORS.bg,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.line
+  },
+  categoryBar: {
+    gap: 6,
+    paddingVertical: 2
+  },
+  categoryChip: {
+    backgroundColor: COLORS.panel,
+    borderWidth: 1,
+    borderColor: COLORS.line,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 7
+  },
+  categoryChipActive: {
+    backgroundColor: '#1B2742',
+    borderColor: COLORS.accent
+  },
+  categoryChipText: {
+    color: COLORS.muted,
+    fontSize: 11,
+    fontWeight: '700'
+  },
+  categoryChipTextActive: {
+    color: COLORS.text
+  },
+  controlsScroll: {
+    flex: 1
+  },
+  controlsContent: {
+    padding: 12,
+    gap: 12,
+    paddingBottom: 26
   },
   modeButtonTextActive: {
     color: BRAND_COLORS.electricCyan,

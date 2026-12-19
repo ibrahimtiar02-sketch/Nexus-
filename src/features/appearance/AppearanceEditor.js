@@ -93,11 +93,19 @@ export default function AppearanceEditor({
   characterType = 'male',
   onUpdateAppearance,
   onResetAppearance,
+  onDragStateChange,
+  controlledSubTab = null,
+  onChangeSubTab = null,
   strings,
   language = 'ar',
   isRtl = false
 }) {
-  const [subTab, setSubTab] = useState('skin');
+  const [internalSubTab, setInternalSubTab] = useState('skin');
+  const subTab = controlledSubTab || internalSubTab;
+  const setSubTab = (next) => {
+    setInternalSubTab(next);
+    if (typeof onChangeSubTab === 'function') onChangeSubTab(next);
+  };
   const [materialTarget, setMaterialTarget] = useState('top');
 
   const rowDir = isRtl ? 'row-reverse' : 'row';
@@ -140,6 +148,8 @@ export default function AppearanceEditor({
           step={0.02}
           defaultValue={0.62}
           isRtl={isRtl}
+          showBounds
+          onDragStateChange={onDragStateChange}
           onChange={(v) => apply((a, t) => updateSkinMaterial(a, { roughness: v, presetId: null }, t))}
           onReset={() => apply((a, t) => updateSkinMaterial(a, { roughness: 0.62 }, t))}
         />
@@ -151,6 +161,8 @@ export default function AppearanceEditor({
           step={0.02}
           defaultValue={0.02}
           isRtl={isRtl}
+          showBounds
+          onDragStateChange={onDragStateChange}
           onChange={(v) => apply((a, t) => updateSkinMaterial(a, { metalness: v, presetId: null }, t))}
           onReset={() => apply((a, t) => updateSkinMaterial(a, { metalness: 0.02 }, t))}
         />
@@ -162,6 +174,8 @@ export default function AppearanceEditor({
           step={0.02}
           defaultValue={0.35}
           isRtl={isRtl}
+          showBounds
+          onDragStateChange={onDragStateChange}
           onChange={(v) => apply((a, t) => updateSkinMaterial(a, { specular: v, presetId: null }, t))}
           onReset={() => apply((a, t) => updateSkinMaterial(a, { specular: 0.35 }, t))}
         />
@@ -192,6 +206,8 @@ export default function AppearanceEditor({
             step={0.05}
             defaultValue={1.0}
             isRtl={isRtl}
+            showBounds
+            onDragStateChange={onDragStateChange}
             onChange={(v) => apply((a, t) => updateHairAppearance(a, { length: v }, t))}
             onReset={() => apply((a, t) => updateHairAppearance(a, { length: 1.0 }, t))}
           />
@@ -427,6 +443,8 @@ export default function AppearanceEditor({
           step={0.02}
           defaultValue={0.72}
           isRtl={isRtl}
+          showBounds
+          onDragStateChange={onDragStateChange}
           onChange={(v) => apply((a, t) => updateAppearanceMaterialTarget(a, materialTarget, { roughness: v, presetId: null }, t))}
           onReset={() => apply((a, t) => updateAppearanceMaterialTarget(a, materialTarget, { roughness: 0.72 }, t))}
         />
@@ -438,6 +456,8 @@ export default function AppearanceEditor({
           step={0.02}
           defaultValue={0.04}
           isRtl={isRtl}
+          showBounds
+          onDragStateChange={onDragStateChange}
           onChange={(v) => apply((a, t) => updateAppearanceMaterialTarget(a, materialTarget, { metalness: v, presetId: null }, t))}
           onReset={() => apply((a, t) => updateAppearanceMaterialTarget(a, materialTarget, { metalness: 0.04 }, t))}
         />
@@ -449,6 +469,8 @@ export default function AppearanceEditor({
           step={0.05}
           defaultValue={1}
           isRtl={isRtl}
+          showBounds
+          onDragStateChange={onDragStateChange}
           onChange={(v) => apply((a, t) => updateAppearanceMaterialTarget(a, materialTarget, { opacity: v, presetId: null }, t))}
           onReset={() => apply((a, t) => updateAppearanceMaterialTarget(a, materialTarget, { opacity: 1 }, t))}
         />

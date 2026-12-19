@@ -1,14 +1,7 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, Pressable } from 'react-native';
 import PrecisionSlider from '../../components/PrecisionSlider';
 import NexusIcon from '../../components/NexusIcon';
-
-const GROUP_ICON_MAP = {
-  body: 'bodyEditor',
-  face: 'faceEditor',
-  arms: 'armsEditor',
-  legs: 'legsEditor'
-};
 import {
   MORPH_GROUPS,
   getMorphGroupKeys,
@@ -17,6 +10,13 @@ import {
   hasCustomMorphs
 } from '../../domain/morphParameters';
 import { hasAnyCustomEdits } from '../../domain/character';
+
+const GROUP_ICON_MAP = {
+  body: 'bodyEditor',
+  face: 'faceEditor',
+  arms: 'armsEditor',
+  legs: 'legsEditor'
+};
 
 const COLORS = {
   bg: '#090D14',
@@ -39,6 +39,7 @@ export default function PartInspector({
   onResetParam,
   onResetGroup,
   onResetAll,
+  onDragStateChange,
   strings,
   isRtl = false
 }) {
@@ -49,57 +50,92 @@ export default function PartInspector({
   const groupModified = hasCustomMorphs(character?.morphs, activeGroup, characterType);
   const anyModified = hasAnyCustomEdits(character);
 
+  const [selectedKey, setSelectedKey] = useState(keys[0] || null);
+
+  useEffect(() => {
+    if (!keys.includes(selectedKey)) {
+      setSelectedKey(keys[0] || null);
+    }
+  }, [activeGroup]);
+
+  const focusedSpec = selectedKey ? getMorphParamSpec(activeGroup, selectedKey, characterType) : null;
+  const focusedValue = focusedSpec
+    ? getMorphValue(character?.morphs, activeGroup, selectedKey, characterType)
+    : 1;
+  const focusedLabel = selectedKey ? (strings.editing.params[activeGroup]?.[selectedKey] || selectedKey) : '';
+
   return (
     <View style={styles.panel}>
       <View style={[styles.headerRow, { flexDirection: rowDir }]}>
         <View style={{ flexDirection: rowDir, alignItems: 'center', gap: 6 }}>
           <NexusIcon name="settings" size={16} />
-          <Text style={[styles.title, { textAlign }]}>{strings.editing.title}</Text>
+          <Text style={[styles.title, { textAlign }]}>
+            {strings.editing.groups[activeGroup] || strings.editing.title}
+          </Text>
         </View>
         <Text style={styles.badge}>
           {keys.length} {strings.editing.controlsSuffix}
         </Text>
       </View>
 
-      {/* 4 Parametric Sections: Body, Face, Arms, Legs */}
-      <View style={[styles.tabRow, { flexDirection: rowDir }]}>
-        {MORPH_GROUPS.map((group) => {
-          const active = group === activeGroup;
-          const modified = hasCustomMorphs(character?.morphs, group, characterType);
-          return (
-            <Pressable
-              key={group}
-              onPress={() => onChangeGroup?.(group)}
-              style={[styles.groupTab, active && styles.groupTabActive]}
-            >
-              <NexusIcon name={GROUP_ICON_MAP[group]} size={14} />
-              <Text style={[styles.groupTabText, active && styles.groupTabTextActive]}>
-                {strings.editing.groups[group]}
-              </Text>
-              {modified && <View style={styles.modifiedDot} />}
-            </Pressable>
-          );
-        })}
-      </View>
+      {/* Focused active parameter panel: name, current value, bounds, slider, -, +, reset */}
+      {focusedSpec && (
+        <View style={styles.focusedCard}>
+          <PrecisionSlider
+            key={`focused.${activeGroup}.${selectedKey}`}
+            label={focusedLabel}
+            value={focusedValue}
+            min={focusedSpec.min}
+            max={focusedSpec.max}
+            step={focusedSpec.step}
+            defaultValue={focusedSpec.default}
+            unit="x"
+            showBounds
+            isRtl={isRtl}
+            onDragStateChange={onDragStateChange}
+            onChange={(nextValue) => onChangeMorph?.(activeGroup, selectedKey, nextValue)}
+            onReset={() => onResetParam?.(activeGroup, selectedKey)}
+          />
+        </View>
+      )}
 
-      {/* Real-time parametric sliders with per-parameter reset & template-safe bounds */}
-      <View style={styles.sliderList}>
+      {/* Clean selectable list of all parameters in the active section */}
+      <View style={styles.paramList}>
         {keys.map((key) => {
           const spec = getMorphParamSpec(activeGroup, key, characterType);
           if (!spec) return null;
+          const val = getMorphValue(character?.morphs, activeGroup, key, characterType);
+          const isSelected = key === selectedKey;
+          const isModified = Number(val.toFixed(2)) !== Number(spec.default.toFixed(2));
+          const label = strings.editing.params[activeGroup]?.[key] || key;
+
           return (
-            <PrecisionSlider
+            <Pressable
               key={`${activeGroup}.${key}`}
-              label={strings.editing.params[activeGroup]?.[key] || key}
-              value={getMorphValue(character?.morphs, activeGroup, key, characterType)}
-              min={spec.min}
-              max={spec.max}
-              step={spec.step}
-              defaultValue={spec.default}
-              isRtl={isRtl}
-              onChange={(nextValue) => onChangeMorph?.(activeGroup, key, nextValue)}
-              onReset={() => onResetParam?.(activeGroup, key)}
-            />
+              onPress={() => setSelectedKey(key)}
+              style={[
+                styles.paramRow,
+                { flexDirection: rowDir },
+                isSelected && styles.paramRowActive
+              ]}
+            >
+              <View style={{ flexDirection: rowDir, alignItems: 'center', gap: 6, flex: 1 }}>
+                {isModified && <View style={styles.modifiedDot} />}
+                <Text
+                  numberOfLines={1}
+                  style={[
+                    styles.paramLabel,
+                    { textAlign },
+                    isSelected && styles.paramLabelActive
+                  ]}
+                >
+                  {label}
+                </Text>
+              </View>
+              <Text style={[styles.paramValue, isModified && styles.paramValueModified]}>
+                {val.toFixed(2)}x
+              </Text>
+            </Pressable>
           );
         })}
       </View>
@@ -137,10 +173,10 @@ const styles = StyleSheet.create({
   panel: {
     backgroundColor: COLORS.panel,
     borderRadius: 16,
-    padding: 14,
+    padding: 12,
     borderWidth: 1,
     borderColor: COLORS.line,
-    gap: 12
+    gap: 10
   },
   headerRow: {
     alignItems: 'center',
@@ -157,36 +193,54 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: '800'
   },
-  tabRow: {
+  focusedCard: {
+    backgroundColor: COLORS.bg,
+    borderRadius: 12,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: COLORS.accent
+  },
+  paramList: {
     gap: 6
   },
-  groupTab: {
-    flex: 1,
-    backgroundColor: COLORS.bg,
+  paramRow: {
+    backgroundColor: COLORS.panel2,
+    borderRadius: 10,
     borderWidth: 1,
     borderColor: COLORS.line,
-    paddingVertical: 9,
-    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
     alignItems: 'center',
-    justifyContent: 'center',
-    flexDirection: 'row',
-    gap: 4
+    justifyContent: 'space-between',
+    gap: 8
   },
-  groupTabActive: {
+  paramRowActive: {
     backgroundColor: COLORS.accentBg,
     borderColor: COLORS.accent
   },
-  groupTabText: { color: COLORS.muted, fontSize: 11, fontWeight: '800' },
-  groupTabTextActive: { color: COLORS.text },
+  paramLabel: {
+    color: COLORS.text,
+    fontSize: 12,
+    fontWeight: '600',
+    flexShrink: 1
+  },
+  paramLabelActive: {
+    fontWeight: '800'
+  },
+  paramValue: {
+    color: COLORS.muted,
+    fontSize: 11,
+    fontWeight: '800',
+    fontVariant: ['tabular-nums']
+  },
+  paramValueModified: {
+    color: COLORS.modified
+  },
   modifiedDot: {
     width: 6,
     height: 6,
     borderRadius: 3,
     backgroundColor: COLORS.modified
-  },
-  sliderList: {
-    gap: 10,
-    paddingVertical: 2
   },
   actionsRow: {
     gap: 8

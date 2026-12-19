@@ -35,6 +35,7 @@ export default function RigEditor({
   rig,
   onUpdateRig,
   onResetRig,
+  onDragStateChange,
   strings,
   language = 'ar',
   isRtl = false
@@ -166,7 +167,10 @@ export default function RigEditor({
             max={maxDeg}
             step={5}
             defaultValue={0}
+            unit="°"
+            showBounds
             isRtl={isRtl}
+            onDragStateChange={onDragStateChange}
             onChange={(deg) => apply((r) => setBoneRotation(r, selectedId, axis, deg * DEG_TO_RAD))}
             onReset={() => apply((r) => setBoneRotation(r, selectedId, axis, 0))}
           />
