@@ -1,137 +1,31 @@
-name: Build Signed Android Release APK & AAB
+name: Unzip Project
 
 on:
   workflow_dispatch:
-  push:
-    branches: [ main ]
+
+permissions:
+  contents: write
 
 jobs:
-  build-release:
+  unzip:
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 20
-
-      - name: Setup Java 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 17
-
-      - name: Validate Production Release Signing Secrets
-        env:
-          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      - name: Extract zip into repo root
         run: |
-          if [ -z "$KEYSTORE_B64" ] || [ -z "$KEYSTORE_PASS" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASS" ]; then
-            echo "ERROR: Missing production Release signing secrets."
-            echo "Required GitHub Secrets: ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD."
-            echo "Refusing to fall back to a Debug keystore for a Production Release build."
-            exit 1
-          fi
-          echo "OK: All 4 production signing secrets are configured."
+          ZIP=$(ls *.zip | head -n 1)
+          echo "Extracting: $ZIP"
+          unzip -q "$ZIP" -d /tmp/extracted
+          SRC=$(dirname "$(find /tmp/extracted -name package.json -not -path '*/node_modules/*' -print -quit)")
+          echo "Project root inside zip: $SRC"
+          rsync -a --exclude='.git' --exclude='.github' "$SRC"/ ./
+          git rm -q "$ZIP"
 
-      - name: Install dependencies
-        run: npm install --legacy-peer-deps
-
-      - name: Run unit tests
-        run: npm test
-
-      - name: Check Expo dependencies & config
+      - name: Commit and push
         run: |
-          npx expo-doctor
-          npx expo install --check
-
-      - name: Generate Android project (Prebuild)
-        run: npx expo prebuild --platform android --non-interactive
-
-      - name: Decode Production Release Keystore
-        env:
-          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-        run: echo "$KEYSTORE_B64" | base64 -d > android/app/release.keystore
-
-      - name: Build Production Release APK (embeds index.android.bundle)
-        working-directory: android
-        env:
-          NODE_ENV: production
-          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          ./gradlew assembleRelease --no-daemon \
-            -Pandroid.injected.signing.store.file="$(pwd)/app/release.keystore" \
-            -Pandroid.injected.signing.store.password="$KEYSTORE_PASS" \
-            -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
-            -Pandroid.injected.signing.key.password="$KEY_PASS"
-
-      - name: Build Production Release AAB (Google Play)
-        working-directory: android
-        env:
-          NODE_ENV: production
-          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          ./gradlew bundleRelease --no-daemon \
-            -Pandroid.injected.signing.store.file="$(pwd)/app/release.keystore" \
-            -Pandroid.injected.signing.store.password="$KEYSTORE_PASS" \
-            -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
-            -Pandroid.injected.signing.key.password="$KEY_PASS"
-
-      - name: Verify Release APK, AAB bundles & non-debug signature
-        shell: bash
-        run: |
-          set -euo pipefail
-          APK_PATH="android/app/build/outputs/apk/release/app-release.apk"
-          AAB_PATH="android/app/build/outputs/bundle/release/app-release.aab"
-          test -f "$APK_PATH"
-          test -f "$AAB_PATH"
-
-          echo "=== Verifying index.android.bundle inside APK ==="
-          APK_ENTRIES=$(unzip -Z1 "$APK_PATH")
-          echo "$APK_ENTRIES" | grep -qx "assets/index.android.bundle" || {
-            echo "ERROR: assets/index.android.bundle is MISSING from app-release.apk!"
-            exit 1
-          }
-          echo "OK: assets/index.android.bundle found inside APK"
-
-          echo "=== Verifying index.android.bundle inside AAB ==="
-          AAB_ENTRIES=$(unzip -Z1 "$AAB_PATH")
-          echo "$AAB_ENTRIES" | grep -qx "base/assets/index.android.bundle" || {
-            echo "ERROR: base/assets/index.android.bundle is MISSING from app-release.aab!"
-            exit 1
-          }
-          echo "OK: base/assets/index.android.bundle found inside AAB"
-
-          echo "=== Verifying APK digital signature (rejecting Debug cert) ==="
-          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
-          CERT_OUT=$("$APKSIGNER" verify --print-certs "$APK_PATH")
-          echo "$CERT_OUT"
-          if echo "$CERT_OUT" | grep -qi "CN=Android Debug"; then
-            echo "ERROR: APK is signed with Android Debug certificate! Rejecting."
-            exit 1
-          fi
-          echo "OK: APK is signed with a production Release certificate"
-
-          echo "=== Verifying AAB digital signature (jarsigner) ==="
-          jarsigner -verify -verbose -certs "$AAB_PATH" | tail -n 5
-
-      - name: Upload Signed Release APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: nexus-character-engine-release-apk
-          path: android/app/build/outputs/apk/release/app-release.apk
-
-      - name: Upload Production Release AAB
-        uses: actions/upload-artifact@v4
-        with:
-          name: nexus-character-engine-release-aab
-          path: android/app/build/outputs/bundle/release/app-release.aab
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add -A
+          git commit -m "chore: extract project from zip"
+          git push
