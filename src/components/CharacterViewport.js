@@ -22,6 +22,13 @@ import {
   disposeCharacterRig
 } from '../engine/riggingEngine';
 import {
+  buildGlbCharacter,
+  applyGlbAppearance,
+  applyRightHandOpenClosePose,
+  disposeGlbCharacterTree,
+  disposeGlbAssetCache
+} from '../engine/glbCharacterLoader';
+import {
   createCameraState,
   orbitCamera,
   panCamera,
@@ -67,13 +74,22 @@ const CharacterViewport = forwardRef(function CharacterViewport(
   const [viewportError, setViewportError] = useState(null);
   const [contextLost, setContextLost] = useState(false);
 
+  // Phase 5.9: Real GLB preview state (defaults to real GLB; falls back gracefully on error)
+  const [useGlbMode, setUseGlbMode] = useState(true);
+  const [glbStatus, setGlbStatus] = useState('idle'); // 'idle' | 'loading' | 'ready' | 'fallback'
+  const [glbErrorMsg, setGlbErrorMsg] = useState(null);
+  const [glbShowTongue, setGlbShowTongue] = useState(false);
+  const [handCloseAmount, setHandCloseAmount] = useState(0); // 0 = Open, 1 = Close
+
   const cameraStateRef = useRef(createCameraState('default'));
   const lastReportedPresetRef = useRef('default');
   const cameraRef = useRef(null);
   const sceneRef = useRef(null);
   const characterRef = useRef(null);
+  const glbCharacterRef = useRef(null);
   const cleanupSessionRef = useRef(null);
   const pendingSyncFrameRef = useRef(null);
+  const glbLoadTokenRef = useRef(0);
   const layoutSizeRef = useRef({ width: 1, height: 1 });
 
   const adjustmentsRef = useRef(adjustments);
@@ -98,6 +114,12 @@ const CharacterViewport = forwardRef(function CharacterViewport(
   onSelectPartRef.current = onSelectPart;
   const onCameraPresetChangeRef = useRef(onCameraPresetChange);
   onCameraPresetChangeRef.current = onCameraPresetChange;
+  const useGlbModeRef = useRef(useGlbMode);
+  useGlbModeRef.current = useGlbMode;
+  const glbShowTongueRef = useRef(glbShowTongue);
+  glbShowTongueRef.current = glbShowTongue;
+  const handCloseAmountRef = useRef(handCloseAmount);
+  handCloseAmountRef.current = handCloseAmount;
 
   const gestureRef = useRef({
     lastDx: 0,
@@ -120,22 +142,27 @@ const CharacterViewport = forwardRef(function CharacterViewport(
 
   const pickPartAtLocation = useCallback((locX, locY) => {
     const camera = cameraRef.current;
-    const character = characterRef.current;
+    const activeTarget = glbCharacterRef.current?.visible
+      ? glbCharacterRef.current
+      : characterRef.current;
     const { width, height: viewHeight } = layoutSizeRef.current;
-    if (!camera || !character || width <= 0 || viewHeight <= 0) return;
+    if (!camera || !activeTarget || width <= 0 || viewHeight <= 0) return;
 
     try {
       camera.updateMatrixWorld(true);
-      character.updateMatrixWorld(true);
+      activeTarget.updateMatrixWorld(true);
       const ndc = new THREE.Vector2(
         (locX / width) * 2 - 1,
         -(locY / viewHeight) * 2 + 1
       );
       const raycaster = new THREE.Raycaster();
       raycaster.setFromCamera(ndc, camera);
-      // Allow selecting skeleton joint spheres when skeleton overlay is visible
-      if (rigRef.current?.showSkeleton && character.userData?.rigData?.jointMeshes) {
-        const boneTargets = Object.values(character.userData.rigData.jointMeshes).filter((m) => m.visible);
+      if (
+        characterRef.current?.visible &&
+        rigRef.current?.showSkeleton &&
+        characterRef.current.userData?.rigData?.jointMeshes
+      ) {
+        const boneTargets = Object.values(characterRef.current.userData.rigData.jointMeshes).filter((m) => m.visible);
         const boneHits = raycaster.intersectObjects(boneTargets, false);
         if (boneHits.length > 0) {
           const boneId = boneHits[0].object?.userData?.boneId;
@@ -146,7 +173,7 @@ const CharacterViewport = forwardRef(function CharacterViewport(
         }
       }
       const targets = [];
-      character.traverse((object) => {
+      activeTarget.traverse((object) => {
         if (object.isMesh && object.visible && object.userData?.selectable) {
           targets.push(object);
         }
@@ -196,7 +223,6 @@ const CharacterViewport = forwardRef(function CharacterViewport(
           return;
         }
 
-        // Guard against Android coordinate jump when lifting one finger after a pinch
         if (gestureRef.current.wasPinching) {
           gestureRef.current.wasPinching = false;
           gestureRef.current.lastPinchDistance = null;
@@ -244,6 +270,7 @@ const CharacterViewport = forwardRef(function CharacterViewport(
   ).current;
 
   const disposeActiveSession = useCallback(() => {
+    glbLoadTokenRef.current += 1;
     if (pendingSyncFrameRef.current !== null && typeof cancelAnimationFrame === 'function') {
       cancelAnimationFrame(pendingSyncFrameRef.current);
       pendingSyncFrameRef.current = null;
@@ -259,19 +286,71 @@ const CharacterViewport = forwardRef(function CharacterViewport(
     const runSync = () => {
       pendingSyncFrameRef.current = null;
       const ch = characterRef.current;
-      if (!ch) return;
-      synchronizeCharacter(ch, {
-        morphs: morphsRef.current,
-        adjustments: adjustmentsRef.current,
-        appearance: appearanceRef.current,
-        rig: rigRef.current,
-        isRigActive: isRigActiveRef.current
-      });
+      if (ch) {
+        synchronizeCharacter(ch, {
+          morphs: morphsRef.current,
+          adjustments: adjustmentsRef.current,
+          appearance: appearanceRef.current,
+          rig: rigRef.current,
+          isRigActive: isRigActiveRef.current
+        });
+      }
+      if (glbCharacterRef.current) {
+        applyGlbAppearance(glbCharacterRef.current, appearanceRef.current);
+      }
     };
     if (typeof requestAnimationFrame === 'function') {
       pendingSyncFrameRef.current = requestAnimationFrame(runSync);
     } else {
       runSync();
+    }
+  }, []);
+
+  const loadGlbForActiveTemplate = useCallback(async (targetTemplateId, includeTongue) => {
+    const scene = sceneRef.current;
+    if (!scene) return;
+    const loadToken = ++glbLoadTokenRef.current;
+
+    if (!useGlbModeRef.current) {
+      if (glbCharacterRef.current) glbCharacterRef.current.visible = false;
+      if (characterRef.current) characterRef.current.visible = true;
+      setGlbStatus('idle');
+      return;
+    }
+
+    setGlbStatus('loading');
+    setGlbErrorMsg(null);
+    try {
+      const result = await buildGlbCharacter(targetTemplateId, {
+        appearance: appearanceRef.current,
+        showTongue: includeTongue,
+        showEyes: false, // 16.87 MB high-texture asset stays lazy on mobile to avoid OOM
+        handCloseAmount: handCloseAmountRef.current
+      });
+      if (loadToken !== glbLoadTokenRef.current || !sceneRef.current) {
+        disposeGlbCharacterTree(result.root);
+        return;
+      }
+
+      if (glbCharacterRef.current) {
+        sceneRef.current.remove(glbCharacterRef.current);
+        disposeGlbCharacterTree(glbCharacterRef.current);
+      }
+
+      glbCharacterRef.current = result.root;
+      sceneRef.current.add(result.root);
+
+      const showRigOverlay = Boolean(isRigActiveRef.current || rigRef.current?.showSkeleton);
+      result.root.visible = !showRigOverlay;
+      if (characterRef.current) {
+        characterRef.current.visible = showRigOverlay;
+      }
+      setGlbStatus('ready');
+    } catch (err) {
+      if (loadToken !== glbLoadTokenRef.current) return;
+      if (characterRef.current) characterRef.current.visible = true;
+      setGlbErrorMsg(err?.message || 'GLB load failed');
+      setGlbStatus('fallback');
     }
   }, []);
 
@@ -326,6 +405,7 @@ const CharacterViewport = forwardRef(function CharacterViewport(
       cameraRef.current = studio.camera;
       resizeStudioCamera(studio.camera, width, heightPx);
 
+      // Keep procedural mannequin mounted as immediate fallback & 23-bone rig overlay
       character = createHumanoid(adjustmentsRef.current, { templateId: templateIdRef.current }, morphsRef.current);
       scene.add(character);
       characterRef.current = character;
@@ -381,9 +461,15 @@ const CharacterViewport = forwardRef(function CharacterViewport(
       setContextLost(false);
       renderLoop();
 
+      // Immediately kick off Phase 5.9 real GLB load without blocking first frame
+      if (useGlbModeRef.current) {
+        loadGlbForActiveTemplate(templateIdRef.current, glbShowTongueRef.current);
+      }
+
       cleanupSessionRef.current = () => {
         if (isDisposed) return;
         isDisposed = true;
+        glbLoadTokenRef.current += 1;
         if (animationFrameId !== null) {
           cancelAnimationFrame(animationFrameId);
           animationFrameId = null;
@@ -391,6 +477,10 @@ const CharacterViewport = forwardRef(function CharacterViewport(
         if (canvas && typeof canvas.removeEventListener === 'function') {
           canvas.removeEventListener('webglcontextlost', handleContextLost, false);
           canvas.removeEventListener('webglcontextrestored', handleContextRestored, false);
+        }
+        if (glbCharacterRef.current) {
+          disposeGlbCharacterTree(glbCharacterRef.current);
+          glbCharacterRef.current = null;
         }
         if (character) {
           disposeCharacterRig(character);
@@ -421,59 +511,82 @@ const CharacterViewport = forwardRef(function CharacterViewport(
       characterRef.current = null;
       setViewportError(initError?.message || 'Failed to initialize WebGL scene');
     }
-  }, [disposeActiveSession]);
+  }, [disposeActiveSession, loadGlbForActiveTemplate]);
 
   useEffect(() => {
     return () => {
       disposeActiveSession();
+      disposeGlbAssetCache();
     };
   }, [disposeActiveSession]);
 
+  // Template switch: keep camera intact, swap procedural + GLB cleanly
   useEffect(() => {
     const scene = sceneRef.current;
     const currentChar = characterRef.current;
     if (!scene || !currentChar) return;
-    if (currentChar.userData?.templateId === templateId) return;
+    if (currentChar.userData?.templateId !== templateId) {
+      disposeCharacterRig(currentChar);
+      scene.remove(currentChar);
+      disposeObjectTree(currentChar);
+      const nextChar = createHumanoid(adjustmentsRef.current, { templateId }, morphsRef.current);
+      scene.add(nextChar);
+      characterRef.current = nextChar;
+      synchronizeCharacter(nextChar, {
+        morphs: morphsRef.current,
+        adjustments: adjustmentsRef.current,
+        appearance: appearanceRef.current,
+        rig: rigRef.current,
+        isRigActive: isRigActiveRef.current,
+        forceAppearance: true
+      });
+      highlightBodyPart(nextChar, selectedPartRef.current);
+    }
+    if (useGlbMode) {
+      loadGlbForActiveTemplate(templateId, glbShowTongue);
+    } else if (glbCharacterRef.current) {
+      glbCharacterRef.current.visible = false;
+      if (characterRef.current) characterRef.current.visible = true;
+    }
+  }, [templateId, useGlbMode, glbShowTongue, loadGlbForActiveTemplate]);
 
-    disposeCharacterRig(currentChar);
-    scene.remove(currentChar);
-    disposeObjectTree(currentChar);
-    const nextChar = createHumanoid(adjustmentsRef.current, { templateId }, morphsRef.current);
-    scene.add(nextChar);
-    characterRef.current = nextChar;
-    synchronizeCharacter(nextChar, {
-      morphs: morphsRef.current,
-      adjustments: adjustmentsRef.current,
-      appearance: appearanceRef.current,
-      rig: rigRef.current,
-      isRigActive: isRigActiveRef.current,
-      forceAppearance: true
-    });
-    highlightBodyPart(nextChar, selectedPartRef.current);
-  }, [templateId]);
+  // Live right-hand Open/Close pose control (no Phase 6C runtime)
+  useEffect(() => {
+    if (glbCharacterRef.current) {
+      applyRightHandOpenClosePose(glbCharacterRef.current, handCloseAmount);
+    }
+  }, [handCloseAmount]);
 
   useEffect(() => {
-    if (!characterRef.current) return;
+    if (!characterRef.current && !glbCharacterRef.current) return;
     scheduleCharacterSync();
   }, [morphs, scheduleCharacterSync]);
 
   useEffect(() => {
-    if (!characterRef.current) return;
+    if (!characterRef.current && !glbCharacterRef.current) return;
     scheduleCharacterSync();
   }, [appearance, scheduleCharacterSync]);
 
+  // When 23-bone rig overlay is active, show procedural rigged mannequin so bones stay accurate
   useEffect(() => {
     const ch = characterRef.current;
-    if (!ch) return;
-    if (isRigActive || rig?.showSkeleton) {
-      if (!ch.userData?.rigData) {
-        buildCharacterRig(ch);
+    const glb = glbCharacterRef.current;
+    const showRigOverlay = Boolean(isRigActive || rig?.showSkeleton);
+    if (ch) {
+      if (showRigOverlay) {
+        if (!ch.userData?.rigData) {
+          buildCharacterRig(ch);
+        }
+        applyRigPose(ch, rig);
+      } else if (ch.userData?.rigData) {
+        disposeCharacterRig(ch);
       }
-      applyRigPose(ch, rig);
-    } else if (ch.userData?.rigData) {
-      disposeCharacterRig(ch);
+      ch.visible = showRigOverlay || !useGlbMode || glbStatus !== 'ready';
     }
-  }, [rig, isRigActive]);
+    if (glb) {
+      glb.visible = !showRigOverlay && useGlbMode && glbStatus === 'ready';
+    }
+  }, [rig, isRigActive, useGlbMode, glbStatus]);
 
   useEffect(() => {
     if (!characterRef.current) return;
@@ -488,6 +601,16 @@ const CharacterViewport = forwardRef(function CharacterViewport(
   const hintText = interactionMode === 'pan'
     ? (strings?.hintPan || 'Drag to pan camera · Pinch to zoom')
     : (strings?.hintOrbit || 'Drag to orbit · Pinch to zoom · Tap to select part');
+
+  const modeBadgeLabel = useGlbMode
+    ? glbStatus === 'loading'
+      ? (isRtl ? 'جاري تحميل GLB…' : 'Loading GLB…')
+      : glbStatus === 'ready'
+        ? (isRtl ? 'GLB واقعي' : 'Real GLB')
+        : glbStatus === 'fallback'
+          ? (isRtl ? 'احتياطي إجرائي' : 'Procedural Fallback')
+          : (isRtl ? 'GLB' : 'GLB')
+    : (isRtl ? 'إجرائي' : 'Procedural');
 
   return (
     <View style={[styles.container, { height }]}>
@@ -514,6 +637,48 @@ const CharacterViewport = forwardRef(function CharacterViewport(
         <Text style={styles.badgeTitle}>{strings?.title || '3D VIEWPORT'}</Text>
         <Text style={styles.badgeHint}>{hintText}</Text>
       </View>
+
+      {/* Phase 5.9: Compact GLB Preview & Rigged Hand Controls */}
+      <View style={[styles.glbBar, isRtl ? styles.glbBarLeft : styles.glbBarRight]}>
+        <Pressable
+          onPress={() => setUseGlbMode((v) => !v)}
+          style={[styles.glbChip, glbStatus === 'ready' && useGlbMode && styles.glbChipActive]}
+        >
+          <Text style={styles.glbChipText}>{modeBadgeLabel}</Text>
+        </Pressable>
+
+        {useGlbMode && glbStatus === 'ready' && (
+          <>
+            <Pressable
+              onPress={() => setHandCloseAmount((v) => (v < 0.5 ? 1 : 0))}
+              style={[styles.glbChip, handCloseAmount >= 0.5 && styles.glbChipActive]}
+            >
+              <Text style={styles.glbChipText}>
+                {handCloseAmount >= 0.5
+                  ? (isRtl ? 'يد: مغلقة' : 'Hand: Close')
+                  : (isRtl ? 'يد: مفتوحة' : 'Hand: Open')}
+              </Text>
+            </Pressable>
+
+            <Pressable
+              onPress={() => setGlbShowTongue((v) => !v)}
+              style={[styles.glbChip, glbShowTongue && styles.glbChipActive]}
+            >
+              <Text style={styles.glbChipText}>
+                {isRtl ? 'اللسان' : 'Tongue'}
+              </Text>
+            </Pressable>
+          </>
+        )}
+      </View>
+
+      {glbStatus === 'fallback' && glbErrorMsg && (
+        <View pointerEvents="none" style={styles.fallbackNote}>
+          <Text style={styles.fallbackNoteText} numberOfLines={2}>
+            {isRtl ? `تعذّر تحميل GLB: ${glbErrorMsg}` : `GLB load error: ${glbErrorMsg}`}
+          </Text>
+        </View>
+      )}
 
       {(viewportError || contextLost) && (
         <View style={styles.errorOverlay}>
@@ -557,7 +722,7 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     borderWidth: 1,
     borderColor: '#253147AA',
-    maxWidth: '88%'
+    maxWidth: '64%'
   },
   badgeLeft: { left: 10, alignItems: 'flex-start' },
   badgeRight: { right: 10, alignItems: 'flex-end' },
@@ -571,6 +736,46 @@ const styles = StyleSheet.create({
     color: '#96A3B5',
     fontSize: 9,
     marginTop: 2
+  },
+  glbBar: {
+    position: 'absolute',
+    top: 10,
+    gap: 5,
+    maxWidth: '34%'
+  },
+  glbBarLeft: { left: 10, alignItems: 'flex-start' },
+  glbBarRight: { right: 10, alignItems: 'flex-end' },
+  glbChip: {
+    backgroundColor: '#0F172ACC',
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    borderRadius: 7,
+    borderWidth: 1,
+    borderColor: '#334155CC'
+  },
+  glbChipActive: {
+    backgroundColor: '#1E3A8ACC',
+    borderColor: '#60A5FA'
+  },
+  glbChipText: {
+    color: '#E2E8F0',
+    fontSize: 9,
+    fontWeight: '800'
+  },
+  fallbackNote: {
+    position: 'absolute',
+    bottom: 8,
+    left: 10,
+    right: 10,
+    backgroundColor: '#7F1D1DCC',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6
+  },
+  fallbackNoteText: {
+    color: '#FEE2E2',
+    fontSize: 9,
+    textAlign: 'center'
   },
   errorOverlay: {
     ...StyleSheet.absoluteFillObject,

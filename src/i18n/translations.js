@@ -4,7 +4,7 @@ const STRINGS = {
   ar: {
     brandSub: 'محرك الشخصيات ثلاثي الأبعاد',
     localBadge: 'مشروع محلي',
-    phaseBadge: 'المرحلة 5',
+    phaseBadge: 'المرحلة 5.9',
     languageToggle: 'EN',
     tabs: {
       studio: 'الاستوديو',
@@ -274,7 +274,7 @@ const STRINGS = {
   en: {
     brandSub: '3D CHARACTER ENGINE',
     localBadge: 'LOCAL PROJECT',
-    phaseBadge: 'PHASE 5',
+    phaseBadge: 'PHASE 5.9',
     languageToggle: 'AR',
     tabs: {
       studio: 'Studio',
