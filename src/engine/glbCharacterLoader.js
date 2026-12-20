@@ -15,6 +15,7 @@ import {
   computeNormalizedGlbTransform
 } from '../domain/glbAssetRegistry.js';
 import { RIGGED_HAND_RIGHT_ASSET_ID } from '../domain/riggedHandAsset.js';
+import { applyGlbClothing } from './glbAppearanceAdapter.js';
 
 export const GLB_CHARACTER_ROOT_NAME = 'NEXUS_GLB_CHARACTER_ROOT';
 export const GLB_PART_NAMES = {
@@ -357,6 +358,7 @@ export async function buildGlbCharacter(templateId = 'adult-male-v1', options = 
     isGlbCharacter: true,
     templateId,
     bodyAssetId: bodyAsset.id,
+    targetHeight: normTransform.targetHeight,
     independentRightHandSubRig: false,
     riggedHandClip: null
   };
@@ -371,6 +373,7 @@ export async function buildGlbCharacter(templateId = 'adult-male-v1', options = 
   const bodyGroup = normalizeAndGroundObject(bodyEntry.scene, normTransform.targetHeight, normTransform.rotation);
   bodyGroup.name = GLB_PART_NAMES.body;
   tagSelectable(bodyGroup, 'torso');
+  bodyGroup.traverse((c) => { if (c.isMesh) c.userData.isGlbBody = true; });
   root.add(bodyGroup);
   loadedParts.push(bodyAsset.id);
 
@@ -464,6 +467,7 @@ export async function buildGlbCharacter(templateId = 'adult-male-v1', options = 
     handAnchor.position.set(...profile.rightWristAnchor);
     handAnchor.add(handClone);
     tagSelectable(handAnchor, 'rightArm');
+    handAnchor.traverse((c) => { if (c.isMesh) c.userData.isRiggedHandPart = true; });
     root.add(handAnchor);
 
     root.userData.independentRightHandSubRig = true;
@@ -477,6 +481,7 @@ export async function buildGlbCharacter(templateId = 'adult-male-v1', options = 
   }
 
   applyGlbAppearance(root, appearance);
+  applyGlbClothing(root, appearance, { templateId, targetHeight: normTransform.targetHeight });
   return { root, loadedParts, failedParts, warnings };
 }
 

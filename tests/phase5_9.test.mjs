@@ -59,7 +59,7 @@ test('5.9-03: all 3 character templates normalize to Y-up meters cleanly', () =>
   const cNorm = computeNormalizedGlbTransform(child, TEMPLATE_GLB_PROFILES['child-v1'].targetHeight);
 
   assert.ok(mNorm.scale > 0.9 && mNorm.scale < 1.0, `Male scale unexpected: ${mNorm.scale}`);
-  assert.ok(Math.abs(fNorm.rotation[0] + Math.PI / 2) < 1e-6, 'Female Z-up mesh needs -90 deg X fix');
+  assert.equal(fNorm.rotation[0], 0, 'Female Sketchfab_model matrix already converts Z-up -> Y-up; do not double-rotate');
   assert.ok(fNorm.scale > 0.0008 && fNorm.scale < 0.0012, `Female mm->m scale unexpected: ${fNorm.scale}`);
   assert.ok(cNorm.scale > 0.0007 && cNorm.scale < 0.001, `Child mm->m scale unexpected: ${cNorm.scale}`);
 });
@@ -86,8 +86,8 @@ test('5.9-05: CharacterViewport integrates real GLB loading, hand Open/Close, to
 
 test('5.9-06: phaseBadge updated to 5.9 while schemas, 23 bones, 10 presets & attribution remain intact', () => {
   const i18nSrc = fs.readFileSync(path.join(ROOT, 'src/i18n/translations.js'), 'utf8');
-  assert.ok(i18nSrc.includes("phaseBadge: 'المرحلة 5.9'"), 'Arabic phaseBadge must be 5.9');
-  assert.ok(i18nSrc.includes("phaseBadge: 'PHASE 5.9'"), 'English phaseBadge must be 5.9');
+  assert.ok(i18nSrc.includes("phaseBadge: 'المرحلة 5.9 R2'"), 'Arabic phaseBadge must be 5.9');
+  assert.ok(i18nSrc.includes("phaseBadge: 'PHASE 5.9 R2'"), 'English phaseBadge must be 5.9');
   assert.equal(CHARACTER_SCHEMA_VERSION, '3.1.0');
   assert.equal(ANIMATION_SCHEMA_VERSION, '1.0.0');
   assert.equal(SKELETON_BONES.length, 23);

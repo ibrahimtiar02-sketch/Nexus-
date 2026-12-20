@@ -29,6 +29,11 @@ import {
   disposeGlbAssetCache
 } from '../engine/glbCharacterLoader';
 import {
+  bindGlbCharacterRig,
+  applyGlbRigPose,
+  disposeGlbCharacterRig
+} from '../engine/glbRiggingAdapter';
+import {
   createCameraState,
   orbitCamera,
   panCamera,
@@ -333,6 +338,7 @@ const CharacterViewport = forwardRef(function CharacterViewport(
       }
 
       if (glbCharacterRef.current) {
+        disposeGlbCharacterRig(glbCharacterRef.current);
         sceneRef.current.remove(glbCharacterRef.current);
         disposeGlbCharacterTree(glbCharacterRef.current);
       }
@@ -341,9 +347,13 @@ const CharacterViewport = forwardRef(function CharacterViewport(
       sceneRef.current.add(result.root);
 
       const showRigOverlay = Boolean(isRigActiveRef.current || rigRef.current?.showSkeleton);
-      result.root.visible = !showRigOverlay;
+      if (showRigOverlay) {
+        bindGlbCharacterRig(result.root, result.root.userData?.targetHeight);
+        applyGlbRigPose(result.root, rigRef.current);
+      }
+      result.root.visible = true;
       if (characterRef.current) {
-        characterRef.current.visible = showRigOverlay;
+        characterRef.current.visible = false;
       }
       setGlbStatus('ready');
     } catch (err) {
@@ -479,6 +489,7 @@ const CharacterViewport = forwardRef(function CharacterViewport(
           canvas.removeEventListener('webglcontextrestored', handleContextRestored, false);
         }
         if (glbCharacterRef.current) {
+          disposeGlbCharacterRig(glbCharacterRef.current);
           disposeGlbCharacterTree(glbCharacterRef.current);
           glbCharacterRef.current = null;
         }
@@ -567,11 +578,27 @@ const CharacterViewport = forwardRef(function CharacterViewport(
     scheduleCharacterSync();
   }, [appearance, scheduleCharacterSync]);
 
-  // When 23-bone rig overlay is active, show procedural rigged mannequin so bones stay accurate
+  // Phase 5.9 Remediation: Keep REAL GLB visible when Skeleton/Rig tab opens!
+  // Bind 23-bone THREE.Skeleton directly to GLB SkinnedMesh instead of reverting to old mannequin.
   useEffect(() => {
     const ch = characterRef.current;
     const glb = glbCharacterRef.current;
     const showRigOverlay = Boolean(isRigActive || rig?.showSkeleton);
+    const glbActive = Boolean(useGlbMode && glbStatus === 'ready' && glb);
+
+    if (glbActive) {
+      if (showRigOverlay) {
+        bindGlbCharacterRig(glb, glb.userData?.targetHeight);
+        applyGlbRigPose(glb, rig);
+      } else if (glb.userData?.glbRigData) {
+        disposeGlbCharacterRig(glb);
+      }
+      glb.visible = true;
+      if (ch) ch.visible = false;
+      return;
+    }
+
+    if (glb) glb.visible = false;
     if (ch) {
       if (showRigOverlay) {
         if (!ch.userData?.rigData) {
@@ -581,10 +608,7 @@ const CharacterViewport = forwardRef(function CharacterViewport(
       } else if (ch.userData?.rigData) {
         disposeCharacterRig(ch);
       }
-      ch.visible = showRigOverlay || !useGlbMode || glbStatus !== 'ready';
-    }
-    if (glb) {
-      glb.visible = !showRigOverlay && useGlbMode && glbStatus === 'ready';
+      ch.visible = !useGlbMode || glbStatus === 'fallback';
     }
   }, [rig, isRigActive, useGlbMode, glbStatus]);
 
@@ -606,7 +630,9 @@ const CharacterViewport = forwardRef(function CharacterViewport(
     ? glbStatus === 'loading'
       ? (isRtl ? 'جاري تحميل GLB…' : 'Loading GLB…')
       : glbStatus === 'ready'
-        ? (isRtl ? 'GLB واقعي' : 'Real GLB')
+        ? ((isRigActive || rig?.showSkeleton)
+          ? (isRtl ? 'GLB + 23 عظمة' : 'GLB + 23 Bones')
+          : (isRtl ? 'GLB واقعي' : 'Real GLB'))
         : glbStatus === 'fallback'
           ? (isRtl ? 'احتياطي إجرائي' : 'Procedural Fallback')
           : (isRtl ? 'GLB' : 'GLB')
