@@ -1,34 +1,15 @@
-name: Unzip Project
-
-on:
-  workflow_dispatch:
-
-permissions:
-  contents: write
-
-jobs:
-  unzip:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Extract all split zip files into repo root
+      - name: Unpack split project ZIP archives (if present)
         run: |
-          set -euo pipefail
-          for ZIP in nexus-part1.zip nexus-part2-eyes.zip nexus-part3-oral.zip; do
-            if [ -f "$ZIP" ]; then
-              echo "Extracting: $ZIP"
-              unzip -oq "$ZIP" -d /tmp/extracted
-              git rm -q "$ZIP"
+          for z in nexus-part1.zip nexus-part2-eyes.zip nexus-part3-oral.zip; do
+            if [ -f "$z" ]; then
+              echo "Extracting $z..."
+              unzip -oq "$z" -d .
             else
-              echo "Skipping missing: $ZIP"
+              echo "Skipping (not present): $z"
             fi
           done
-          rsync -a --exclude='.git' --exclude='.github' /tmp/extracted/ ./
-
-      - name: Commit and push
-        run: |
-          git config user.name "github-actions"
-          git config user.email "github-actions@users.noreply.github.com"
-          git add -A
-          git diff --cached --quiet && echo "No changes to commit" || (git commit -m "chore: extract split project zips" && git push)
+          if [ ! -f "package.json" ]; then
+            echo "ERROR: package.json not found! Upload nexus-part1.zip (or run Unzip Project) first."
+            exit 1
+          fi
+          echo "OK: Project files ready for build."
