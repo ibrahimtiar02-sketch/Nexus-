@@ -13,17 +13,21 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Unpack split project ZIP archives
+      - name: Unpack split project ZIP archives (if present)
         run: |
           for z in nexus-part1.zip nexus-part2-eyes.zip nexus-part3-oral.zip; do
             if [ -f "$z" ]; then
               echo "Extracting $z..."
-              unzip -o "$z" -d .
+              unzip -oq "$z" -d .
             else
-              echo "ERROR: Missing $z in repository root!"
-              exit 1
+              echo "Skipping (not present): $z"
             fi
           done
+          if [ ! -f "package.json" ]; then
+            echo "ERROR: package.json not found! Upload nexus-part1.zip or extract it first."
+            exit 1
+          fi
+          echo "OK: Project files ready for build."
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
