@@ -13,6 +13,18 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Unpack split project ZIP archives
+        run: |
+          for z in nexus-part1.zip nexus-part2-eyes.zip nexus-part3-oral.zip; do
+            if [ -f "$z" ]; then
+              echo "Extracting $z..."
+              unzip -o "$z" -d .
+            else
+              echo "ERROR: Missing $z in repository root!"
+              exit 1
+            fi
+          done
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
