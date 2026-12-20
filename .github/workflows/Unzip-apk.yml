@@ -12,20 +12,23 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Extract zip into repo root
+      - name: Extract all split zip files into repo root
         run: |
-          ZIP=$(ls *.zip | head -n 1)
-          echo "Extracting: $ZIP"
-          unzip -q "$ZIP" -d /tmp/extracted
-          SRC=$(dirname "$(find /tmp/extracted -name package.json -not -path '*/node_modules/*' -print -quit)")
-          echo "Project root inside zip: $SRC"
-          rsync -a --exclude='.git' --exclude='.github' "$SRC"/ ./
-          git rm -q "$ZIP"
+          set -euo pipefail
+          for ZIP in nexus-part1.zip nexus-part2-eyes.zip nexus-part3-oral.zip; do
+            if [ -f "$ZIP" ]; then
+              echo "Extracting: $ZIP"
+              unzip -oq "$ZIP" -d /tmp/extracted
+              git rm -q "$ZIP"
+            else
+              echo "Skipping missing: $ZIP"
+            fi
+          done
+          rsync -a --exclude='.git' --exclude='.github' /tmp/extracted/ ./
 
       - name: Commit and push
         run: |
           git config user.name "github-actions"
           git config user.email "github-actions@users.noreply.github.com"
           git add -A
-          git commit -m "chore: extract project from zip"
-          git push
+          git diff --cached --quiet && echo "No changes to commit" || (git commit -m "chore: extract split project zips" && git push)
