@@ -66,6 +66,12 @@ jobs:
           npx expo-doctor
           npx expo install --check
 
+      - name: Avoid Android duplicate raw resource name (scene.gltf vs scene.bin)
+        run: |
+          cp assets/models/rigged-hand-right-v1/scene.bin assets/models/rigged-hand-right-v1/scene_data.bin
+          sed -i "s|rigged-hand-right-v1/scene.bin|rigged-hand-right-v1/scene_data.bin|g" src/engine/glbCharacterLoader.js
+          echo "OK: Mapped Metro bundle require to scene_data.bin (original scene.bin preserved)."
+
       - name: Generate Android project (Prebuild)
         run: npx expo prebuild --platform android --non-interactive
 
